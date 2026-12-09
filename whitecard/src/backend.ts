@@ -29,6 +29,7 @@ export class SlugTakenError extends Error { constructor() { super('slug_taken') 
 /** Italian, human messages for the errors users can actually hit. */
 export function authMessage(e: unknown): string {
   const m = String((e as { message?: string })?.message || e).toLowerCase()
+  if (m.includes('google_not_configured')) return 'L’accesso con Google non è ancora collegato. Per ora usa email e password.'
   if (m.includes('invalid login')) return 'Email o password non corretti.'
   if (m.includes('already registered') || m.includes('already exists')) return 'Esiste già un account con questa email: accedi.'
   if (m.includes('email not confirmed')) return 'Conferma prima l’email: controlla la posta (anche lo spam).'
@@ -107,10 +108,7 @@ function demoBackend(): Backend {
     onAuth(cb) { listeners.add(cb); return () => { listeners.delete(cb) } },
     async signInGoogle() {
       await wait()
-      const db = read(); const email = 'socio.demo@gmail.com'
-      let u = Object.values(db.users).find(x => x.email === email)
-      if (!u) { u = { id: 'g-' + Math.random().toString(36).slice(2, 8), email, password: '', name: 'Socio Demo', provider: 'google' }; db.users[u.id] = u; write(db) }
-      login(u.id)
+      throw new Error('google_not_configured')
     },
     async signInEmail(email, password) {
       await wait(); const u = Object.values(read().users).find(x => x.email === email.toLowerCase())
