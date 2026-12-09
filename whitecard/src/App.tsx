@@ -14,6 +14,11 @@ import { AccountPanel, AuthScreen, NewPasswordForm, PublicView, type Sync } from
 /* Product name lives here only — swap after trademark clearance. */
 const BRAND = 'whitecard'
 const KEY = 'whitecard.card.v2'
+const PENDING_FRIEND = 'whitecard.pendingFriend'
+{ // ?add=slug arriva dalla card pubblica di un'altra persona: la ricordo fino al login (anche dopo il giro su Google)
+  const add = new URLSearchParams(location.search).get('add')
+  if (add) { try { localStorage.setItem(PENDING_FRIEND, add) } catch { /* noop */ } history.replaceState(null, '', location.pathname) }
+}
 const OWNER = 'whitecard.card.owner' /* account that owns the local copy */
 
 const load = (): CardState => {
@@ -98,6 +103,11 @@ function Studio() {
         }
         setSync('synced')
         try { localStorage.setItem(OWNER, u.id) } catch { /* noop */ }
+        let pending: string | null = null; try { pending = localStorage.getItem(PENDING_FRIEND) } catch { /* noop */ }
+        if (pending) {
+          try { localStorage.removeItem(PENDING_FRIEND) } catch { /* noop */ }
+          backend.addFriend(pending).then(ok => say(ok ? 'Nuovo amico aggiunto: lo trovi in Account → Amici' : 'Amicizia non aggiunta')).catch(() => say('Amicizia non aggiunta'))
+        }
       } catch { setSync('error') }
       remoteReady.current = true
     }

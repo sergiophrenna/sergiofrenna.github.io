@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion'
-import { CalendarDays, Contact, Copy, ExternalLink, Globe, IdCard, Loader2, LogOut, Mail, Megaphone, Trash2, UserPlus, Users } from 'lucide-react'
+import { BarChart3, CalendarDays, Check, Contact, HeartHandshake, Copy, ExternalLink, Globe, IdCard, Loader2, LogOut, Mail, Megaphone, Trash2, UserPlus, Users } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { authMessage, backend, type MemberInfo, type User } from './backend'
-import { EventsPanel, MembersPanel } from './Members'
+import { EventsPanel, FriendsPanel, MembersPanel, StatsPanel } from './Members'
 import { CardView } from './CardView'
 import { cardUrl, fullName, type CardState } from './model'
 import { Field, Segmented, Toggle } from './ui'
@@ -99,7 +99,7 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
   onSignOut: () => void; onDeleteCloud: () => void; onCopy: (t: string) => void; onLogin: () => void
   say: (m: string) => void; copy: (t: string) => Promise<boolean>
 }) {
-  const [tab, setTab] = useState<'card' | 'events' | 'members'>('card')
+  const [tab, setTab] = useState<'card' | 'events' | 'friends' | 'stats' | 'members'>('card')
   const [member, setMember] = useState<MemberInfo | null>(null)
   useEffect(() => { if (user) backend.getMember(user).then(setMember).catch(() => setMember({ newsletter: false, isAdmin: false })) }, [user])
   const setNewsletter = async (v: boolean) => {
@@ -115,14 +115,28 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
   )
   const url = cardUrl(state)
   const Row = ({ children }: { children: ReactNode }) => <div className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">{children}</div>
-  type T = 'card' | 'events' | 'members'
-  const tabs: { v: T; label: ReactNode }[] = [{ v: 'card', label: <><IdCard className="size-4" />Account</> }, { v: 'events', label: <><CalendarDays className="size-4" />Impegni</> }]
-  if (member?.isAdmin) tabs.push({ v: 'members', label: <><Users className="size-4" />Iscritti</> })
+  type T = typeof tab
+  const tabs: { v: T; label: string; icon: ReactNode }[] = [
+    { v: 'card', label: 'Account', icon: <IdCard className="size-4" /> },
+    { v: 'events', label: 'Impegni', icon: <CalendarDays className="size-4" /> },
+    { v: 'friends', label: 'Amici', icon: <HeartHandshake className="size-4" /> },
+    { v: 'stats', label: 'Statistiche', icon: <BarChart3 className="size-4" /> },
+  ]
+  if (member?.isAdmin) tabs.push({ v: 'members', label: 'Iscritti', icon: <Users className="size-4" /> })
   return (
     <div className="space-y-3 text-left">
-      <Segmented id="acct" value={tab} onChange={setTab} options={tabs} />
+      <div role="tablist" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+        {tabs.map(t => (
+          <button key={t.v} role="tab" aria-selected={tab === t.v} onClick={() => setTab(t.v)}
+            className={`flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition-colors ${tab === t.v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}`}>
+            {t.icon}{t.label}
+          </button>
+        ))}
+      </div>
       {tab === 'events' && <EventsPanel user={user} say={say} />}
-      {tab === 'members' && <MembersPanel say={say} copy={copy} />}
+      {tab === 'friends' && <FriendsPanel say={say} />}
+      {tab === 'stats' && <StatsPanel published={published} />}
+      {tab === 'members' && <MembersPanel user={user} say={say} copy={copy} />}
       {tab === 'card' && <>
       <Row>
         {user.avatar ? <img src={user.avatar} alt="" className="size-11 rounded-full object-cover" referrerPolicy="no-referrer" />
@@ -173,7 +187,20 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
 /** Read-only public page served at ?c=slug — real links, direct .vcf, no editor. */
 export function PublicView({ slug }: { slug: string }) {
   const [card, setCard] = useState<CardState | null | undefined>(undefined)
-  useEffect(() => { backend.loadPublic(slug).then(setCard).catch(() => setCard(null)) }, [slug])
+  const [me, setMe] = useState<User | null>(null)
+  const [friend, setFriend] = useState<'no' | 'busy' | 'yes' | 'own'>('no')
+  useEffect(() => {
+    backend.loadPublic(slug).then(c => { setCard(c); if (c) backend.track(slug, 'view').catch(() => {}) }).catch(() => setCard(null))
+    backend.getUser().then(async u => {
+      setMe(u); if (!u) return
+      const own = await backend.loadCard().then(r => r?.card.slug === slug).catch(() => false)
+      setFriend(own ? 'own' : await backend.isFriend(slug).catch(() => false) ? 'yes' : 'no')
+    }).catch(() => {})
+  }, [slug])
+  const addFriend = async () => {
+    setFriend('busy')
+    try { setFriend(await backend.addFriend(slug) ? 'yes' : 'no') } catch { setFriend('no') }
+  }
   useEffect(() => { if (card) document.title = `${fullName(card.profile)} — Biglietto da Visita Digitale` }, [card])
   const base = location.origin + location.pathname
   if (card === undefined) return <div className="grid min-h-[100dvh] place-items-center"><Loader2 className="size-6 animate-spin text-slate-400" /></div>
@@ -187,8 +214,17 @@ export function PublicView({ slug }: { slug: string }) {
   return (
     <div className={`min-h-[100dvh] ${card.theme.dark ? 'bg-slate-950' : 'bg-slate-100'}`} style={{ '--accent': card.theme.color } as React.CSSProperties}>
       <main className="mx-auto flex min-h-[100dvh] max-w-[420px] flex-col justify-center px-4 py-8">
-        <CardView state={card} exportMode />
-        <a href={base} className="mx-auto mt-2 text-[11px] font-medium text-slate-400 underline-offset-2 hover:underline">Crea anche tu la tua card</a>
+        <CardView state={card} exportMode onSave={() => backend.track(slug, 'save').catch(() => {})} />
+        {friend !== 'own' && (me
+          ? <button onClick={addFriend} disabled={friend !== 'no'}
+              className={`mx-auto mt-4 flex h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold ${friend === 'yes' ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-slate-900 text-white'}`}>
+              {friend === 'busy' ? <Loader2 className="size-4 animate-spin" /> : friend === 'yes' ? <Check className="size-4" /> : <HeartHandshake className="size-4" />}
+              {friend === 'yes' ? 'Siete amici su whitecard' : 'Aggiungi agli amici'}
+            </button>
+          : <a href={`${base}?add=${encodeURIComponent(slug)}`} className="mx-auto mt-4 flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200">
+              <HeartHandshake className="size-4" />Hai whitecard? Accedi e aggiungi agli amici
+            </a>)}
+        <a href={base} className="mx-auto mt-3 text-[11px] font-medium text-slate-400 underline-offset-2 hover:underline">Crea anche tu la tua card</a>
       </main>
     </div>
   )

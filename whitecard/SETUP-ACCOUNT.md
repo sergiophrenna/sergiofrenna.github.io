@@ -39,3 +39,11 @@ Nota iPhone: se l'app è installata sulla Home, il login Google può completarsi
 3. Riapri whitecard: in **Account** compare la scheda **Iscritti** (elenco, “Copia email iscritti”, “Scarica CSV”).
 
 Ogni account ha la scheda **Impegni**: gli impegni si aggiungono al proprio Google Calendar (si apre l'evento già compilato sull'account connesso) o, con il file .ics, a Calendario Apple e Outlook.
+
+## Amici, statistiche e impegni assegnati
+
+Dopo l'aggiornamento precedente, esegui anche `supabase/aggiornamento-amici-statistiche.sql` nello SQL Editor.
+
+- **Amici**: chi apre la card pubblica di un altro (QR, NFC o link) da connesso preme “Aggiungi agli amici”; diventano amici a vicenda e si ritrovano in Account → Amici.
+- **Statistiche**: visite alla card pubblica e salvataggi in rubrica (ultimi 30 giorni e totali), più il numero di amici.
+- **Impegni assegnati**: in Account → Iscritti l'amministratore preme “Assegna impegno” su un socio; l'impegno compare nei suoi Impegni con “Assegnato da …”.

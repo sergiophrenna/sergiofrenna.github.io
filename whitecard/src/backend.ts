@@ -7,8 +7,11 @@ import type { CardState } from './model'
 export interface User { id: string; email: string; name: string; avatar: string; provider: string }
 export interface Remote { card: CardState; published: boolean }
 /** Impegno personale: visibile solo al suo proprietario. */
-export interface WEvent { id: string; title: string; starts_at: string; ends_at: string | null; all_day: boolean; location: string; notes: string }
-export type NewEvent = Omit<WEvent, 'id'>
+export interface WEvent { id: string; title: string; starts_at: string; ends_at: string | null; all_day: boolean; location: string; notes: string; assigned_by_name?: string }
+export type NewEvent = Omit<WEvent, 'id' | 'assigned_by_name'>
+/** Amico: persona con whitecard con cui ci si è scambiati i contatti. */
+export interface Friend { user_id: string; since: string; slug: string; published: boolean; card: CardState | null }
+export interface Stats { views_total: number; views_30: number; saves_total: number; saves_30: number; friends: number }
 export interface MemberInfo { newsletter: boolean; isAdmin: boolean }
 /** Riga dell'elenco iscritti (solo amministratori): account + dati della card. */
 export interface Member { user_id: string; email: string; name: string; provider: string; newsletter: boolean; created_at: string; card: CardState | null; slug: string; published: boolean }
@@ -34,6 +37,13 @@ export interface Backend {
   addEvent(e: NewEvent): Promise<WEvent>
   deleteEvent(id: string): Promise<void>
   listMembers(): Promise<Member[]>
+  assignEvent(userId: string, e: NewEvent, byName: string): Promise<void>
+  addFriend(slug: string): Promise<boolean>
+  isFriend(slug: string): Promise<boolean>
+  listFriends(): Promise<Friend[]>
+  removeFriend(userId: string): Promise<void>
+  track(slug: string, kind: 'view' | 'save'): Promise<void>
+  myStats(): Promise<Stats>
 }
 
 export class SlugTakenError extends Error { constructor() { super('slug_taken') } }
@@ -110,7 +120,7 @@ function supabaseBackend(url: string, key: string): Backend {
     },
     async setNewsletter(v) { const { error } = await sb.from('members').update({ newsletter: v }).eq('user_id', await uid()); if (error) throw error },
     async listEvents() {
-      const { data, error } = await sb.from('events').select('id,title,starts_at,ends_at,all_day,location,notes').eq('user_id', await uid()).order('starts_at')
+      const { data, error } = await sb.from('events').select('id,title,starts_at,ends_at,all_day,location,notes,assigned_by_name').eq('user_id', await uid()).order('starts_at')
       if (error) throw error
       return (data ?? []) as WEvent[]
     },
@@ -130,11 +140,35 @@ function supabaseBackend(url: string, key: string): Backend {
       const cards = new Map((c.data ?? []).map(r => [r.user_id as string, r]))
       return (m.data ?? []).map(r => { const k = cards.get(r.user_id); return { ...r, card: (k?.data as CardState) ?? null, slug: k?.slug ?? '', published: !!k?.published } as Member })
     },
+    async assignEvent(userId, e, byName) {
+      const { error } = await sb.from('events').insert({ ...e, user_id: userId, assigned_by: await uid(), assigned_by_name: byName })
+      if (error) throw error
+    },
+    async addFriend(slug) { const { data, error } = await sb.rpc('add_friend', { card_slug: slug }); if (error) throw error; return data === true },
+    async isFriend(slug) { const { data } = await sb.rpc('is_friend', { card_slug: slug }); return data === true },
+    async listFriends() {
+      const { data, error } = await sb.rpc('my_friends')
+      if (error) throw error
+      return ((data ?? []) as { user_id: string; since: string; slug: string | null; published: boolean; data: CardState | null }[])
+        .map(r => ({ user_id: r.user_id, since: r.since, slug: r.slug ?? '', published: r.published, card: r.data }))
+    },
+    async removeFriend(other) {
+      const me = await uid()
+      const { error } = await sb.from('friendships').delete().or(`and(a.eq.${me},b.eq.${other}),and(a.eq.${other},b.eq.${me})`)
+      if (error) throw error
+    },
+    async track(slug, kind) { await sb.rpc('track_card', { card_slug: slug, hit: kind }) },
+    async myStats() {
+      const { data, error } = await sb.rpc('my_stats')
+      if (error) throw error
+      const r = (Array.isArray(data) ? data[0] : data) ?? {}
+      return { views_total: Number(r.views_total) || 0, views_30: Number(r.views_30) || 0, saves_total: Number(r.saves_total) || 0, saves_30: Number(r.saves_30) || 0, friends: Number(r.friends) || 0 }
+    },
   }
 }
 
 /* ---------------- Demo (local simulation) ---------------- */
-interface DemoDB { users: Record<string, { id: string; email: string; password: string; name: string; provider: string; newsletter?: boolean; created_at?: string }>; cards: Record<string, Remote>; events?: Record<string, (WEvent & { user_id: string })>; session: string | null }
+interface DemoDB { users: Record<string, { id: string; email: string; password: string; name: string; provider: string; newsletter?: boolean; created_at?: string }>; cards: Record<string, Remote>; events?: Record<string, (WEvent & { user_id: string })>; friends?: { a: string; b: string; since: string }[]; hits?: { user_id: string; kind: string; at: string }[]; session: string | null }
 const DB_KEY = 'whitecard.demo.db'
 function demoBackend(): Backend {
   const read = (): DemoDB => { try { return JSON.parse(localStorage.getItem(DB_KEY) || '') } catch { return { users: {}, cards: {}, session: null } } }
@@ -186,6 +220,32 @@ function demoBackend(): Backend {
     async listMembers() {
       const db = read()
       return Object.values(db.users).map(u => ({ user_id: u.id, email: u.email, name: u.name, provider: u.provider, newsletter: !!u.newsletter, created_at: u.created_at ?? '', card: db.cards[u.id]?.card ?? null, slug: db.cards[u.id]?.card.slug ?? '', published: !!db.cards[u.id]?.published }))
+    },
+    async assignEvent(userId, e, byName) { const { db } = me(); const ev = { ...e, id: 'ev-' + Math.random().toString(36).slice(2, 9), user_id: userId, assigned_by_name: byName }; db.events = { ...(db.events ?? {}), [ev.id]: ev }; write(db) },
+    async addFriend(slug) {
+      const { db, id } = me(); const other = Object.entries(db.cards).find(([, v]) => v.card.slug === slug && v.published)?.[0]
+      if (!other || other === id) return false
+      const pair = (db.friends ??= []); if (!pair.some(f => (f.a === id && f.b === other) || (f.a === other && f.b === id))) pair.push({ a: id, b: other, since: new Date().toISOString() })
+      write(db); return true
+    },
+    async isFriend(slug) {
+      const db = read(); const id = db.session; const other = Object.entries(db.cards).find(([, v]) => v.card.slug === slug)?.[0]
+      return !!id && !!other && (db.friends ?? []).some(f => (f.a === id && f.b === other) || (f.a === other && f.b === id))
+    },
+    async listFriends() {
+      const { db, id } = me()
+      return (db.friends ?? []).filter(f => f.a === id || f.b === id).map(f => { const o = f.a === id ? f.b : f.a; const c = db.cards[o]; return { user_id: o, since: f.since, slug: c?.card.slug ?? '', published: !!c?.published, card: c?.card ?? null } })
+    },
+    async removeFriend(other) { const { db, id } = me(); db.friends = (db.friends ?? []).filter(f => !((f.a === id && f.b === other) || (f.a === other && f.b === id))); write(db) },
+    async track(slug, kind) {
+      const db = read(); const owner = Object.entries(db.cards).find(([, v]) => v.card.slug === slug && v.published)?.[0]
+      if (!owner || owner === db.session) return
+      (db.hits ??= []).push({ user_id: owner, kind, at: new Date().toISOString() }); write(db)
+    },
+    async myStats() {
+      const { db, id } = me(); const h = (db.hits ?? []).filter(x => x.user_id === id), ago = Date.now() - 30 * 864e5
+      const n = (k: string, recent?: boolean) => h.filter(x => x.kind === k && (!recent || Date.parse(x.at) > ago)).length
+      return { views_total: n('view'), views_30: n('view', true), saves_total: n('save'), saves_30: n('save', true), friends: (db.friends ?? []).filter(f => f.a === id || f.b === id).length }
     },
   }
 }

@@ -1,10 +1,11 @@
 /* Area personale: impegni (con invio al calendario) ed elenco iscritti per gli amministratori. */
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarPlus, Copy, Download, Loader2, MapPin, Plus, Search, Trash2, Users } from 'lucide-react'
+import { BookUser, CalendarPlus, Copy, Download, Eye, Loader2, Mail, MapPin, Phone, Plus, Search, Trash2, UserCheck, Users } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { backend, type Member, type User, type WEvent } from './backend'
+import { backend, type Friend, type Member, type NewEvent, type Stats, type User, type WEvent } from './backend'
+import { initials } from './CardView'
 import { buildIcs, downloadFile, googleCalendarUrl, whenLabel } from './calendar'
-import { fullName } from './model'
+import { cleanPhone, fullName } from './model'
 import { Field, Toggle, haptic } from './ui'
 
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10) }
@@ -34,7 +35,7 @@ export function EventsPanel({ user, say }: { user: User; say: (m: string) => voi
 
       <AnimatePresence initial={false}>
         {adding
-          ? <EventForm key="form" onCancel={() => setAdding(false)} onSaved={ev => { setEvents(v => [...(v ?? []), ev].sort((a, b) => a.starts_at.localeCompare(b.starts_at))); setAdding(false); say('Impegno salvato') }} />
+          ? <EventForm key="form" onCancel={() => setAdding(false)} onSubmit={async e => { const ev = await backend.addEvent(e); setEvents(v => [...(v ?? []), ev].sort((a, b) => a.starts_at.localeCompare(b.starts_at))); setAdding(false); say('Impegno salvato') }} />
           : <motion.button key="add" initial={{ opacity: 0 }} animate={{ opacity: 1 }} whileTap={{ scale: 0.98 }} onClick={() => setAdding(true)} disabled={error}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white disabled:opacity-40" style={{ background: 'var(--accent)' }}>
               <Plus className="size-4" />Nuovo impegno
@@ -66,6 +67,7 @@ function EventRow({ e, email, past, onDelete }: { e: WEvent; email?: string; pas
           <span className="block text-[15px] font-semibold text-slate-900">{e.title}</span>
           <span className="block text-xs font-medium" style={{ color: 'var(--accent-ink)' }}>{whenLabel(e)}</span>
           {e.location && <span className="mt-0.5 flex items-center gap-1 text-xs text-slate-500"><MapPin className="size-3" />{e.location}</span>}
+          {e.assigned_by_name && <span className="mt-1 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">Assegnato da {e.assigned_by_name}</span>}
           {e.notes && <span className="mt-1 block whitespace-pre-line text-xs text-slate-500">{e.notes}</span>}
         </span>
         <button onClick={onDelete} aria-label={`Elimina ${e.title}`} className="grid size-10 shrink-0 place-items-center rounded-xl text-slate-400 active:bg-rose-50 active:text-rose-600"><Trash2 className="size-4" /></button>
@@ -85,7 +87,7 @@ function EventRow({ e, email, past, onDelete }: { e: WEvent; email?: string; pas
   )
 }
 
-function EventForm({ onSaved, onCancel }: { onSaved: (e: WEvent) => void; onCancel: () => void }) {
+function EventForm({ onSubmit, onCancel, submitLabel = 'Salva' }: { onSubmit: (e: NewEvent) => Promise<void>; onCancel: () => void; submitLabel?: string }) {
   const [title, setTitle] = useState('')
   const [date, setDate] = useState(today())
   const [allDay, setAllDay] = useState(false)
@@ -103,7 +105,7 @@ function EventForm({ onSaved, onCancel }: { onSaved: (e: WEvent) => void; onCanc
     const end = allDay ? null : to ? new Date(`${date}T${to}`) : null
     if (end && end <= start) return setErr('L’ora di fine deve essere dopo l’inizio.')
     setBusy(true)
-    try { onSaved(await backend.addEvent({ title: title.trim(), starts_at: start.toISOString(), ends_at: end?.toISOString() ?? null, all_day: allDay, location: location.trim(), notes: notes.trim() })) }
+    try { await onSubmit({ title: title.trim(), starts_at: start.toISOString(), ends_at: end?.toISOString() ?? null, all_day: allDay, location: location.trim(), notes: notes.trim() }) }
     catch { setErr('Salvataggio non riuscito. Riprova.') } finally { setBusy(false) }
   }
   const timeCls = 'h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-[16px] outline-none focus:border-slate-900 focus:ring-4 focus:ring-slate-900/10'
@@ -125,7 +127,7 @@ function EventForm({ onSaved, onCancel }: { onSaved: (e: WEvent) => void; onCanc
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={onCancel} className="h-12 rounded-xl bg-slate-100 font-semibold text-slate-700">Annulla</button>
         <button disabled={busy} className="flex h-12 items-center justify-center gap-2 rounded-xl font-semibold text-white disabled:opacity-60" style={{ background: 'var(--accent)' }}>
-          {busy && <Loader2 className="size-4 animate-spin" />}Salva
+          {busy && <Loader2 className="size-4 animate-spin" />}{submitLabel}
         </button>
       </div>
     </motion.form>
@@ -135,7 +137,8 @@ function EventForm({ onSaved, onCancel }: { onSaved: (e: WEvent) => void; onCanc
 /* ---------------- Iscritti (solo amministratori) ---------------- */
 const csvCell = (v: string) => /[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v
 
-export function MembersPanel({ say, copy }: { say: (m: string) => void; copy: (t: string) => Promise<boolean> }) {
+export function MembersPanel({ user, say, copy }: { user: User; say: (m: string) => void; copy: (t: string) => Promise<boolean> }) {
+  const [assignTo, setAssignTo] = useState<string | null>(null)
   const [rows, setRows] = useState<Member[] | null>(null)
   const [error, setError] = useState(false)
   const [q, setQ] = useState('')
@@ -189,9 +192,85 @@ export function MembersPanel({ say, copy }: { say: (m: string) => void; copy: (t
               {r.published && r.slug && <a href={`?c=${r.slug}`} target="_blank" rel="noopener" className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700">Card pubblica ↗</a>}
               {r.created_at && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">dal {new Date(r.created_at).toLocaleDateString('it-IT')}</span>}
             </div>
+            {assignTo === r.user_id
+              ? <div className="mt-3"><EventForm submitLabel="Assegna" onCancel={() => setAssignTo(null)} onSubmit={async e => { await backend.assignEvent(r.user_id, e, user.name || user.email); setAssignTo(null); say(`Impegno assegnato a ${name}`) }} /></div>
+              : <button onClick={() => setAssignTo(r.user_id)} className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><CalendarPlus className="size-4" />Assegna impegno</button>}
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/* ---------------- Amici ---------------- */
+export function FriendsPanel({ say }: { say: (m: string) => void }) {
+  const [rows, setRows] = useState<Friend[] | null>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => { backend.listFriends().then(setRows).catch(() => { setError(true); setRows([]) }) }, [])
+  const remove = async (f: Friend, name: string) => {
+    setRows(v => v?.filter(x => x.user_id !== f.user_id) ?? v)
+    try { await backend.removeFriend(f.user_id); say(`${name} rimosso dagli amici`) } catch { setRows(v => v ? [f, ...v] : v); say('Non è stato possibile rimuoverlo') }
+  }
+  if (!rows) return <div className="grid h-32 place-items-center"><Loader2 className="size-5 animate-spin text-slate-400" /></div>
+  if (error) return <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">Amici non disponibili: l’amministratore deve aggiornare il database (supabase/aggiornamento-amici-statistiche.sql).</p>
+  return (
+    <div className="space-y-3">
+      {rows.length === 0 && (
+        <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
+          <span className="grid size-12 place-items-center rounded-2xl bg-slate-100 text-slate-500"><UserCheck className="size-5" /></span>
+          <p className="text-[15px] font-semibold text-slate-800">Ancora nessun amico</p>
+          <p className="text-sm text-slate-500">Quando apri la card di qualcuno che usa whitecard (QR, NFC o link), premi “Aggiungi agli amici”: comparirete qui a vicenda.</p>
+        </div>
+      )}
+      {rows.map(f => {
+        const p = f.card?.profile, name = p ? fullName(p) : 'Utente whitecard', tel = p ? cleanPhone(p.phone) : ''
+        return (
+          <motion.div layout key={f.user_id} className="rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+            <div className="flex items-center gap-3">
+              {p?.avatar ? <img src={p.avatar} alt="" className="size-12 shrink-0 rounded-full object-cover" referrerPolicy="no-referrer" />
+                : <span className="grid size-12 shrink-0 place-items-center rounded-full font-display font-bold text-white" style={{ background: f.card?.theme.color || '#64748b' }}>{p ? initials(p.firstName, p.lastName) : '?'}</span>}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-semibold text-slate-900">{name}</span>
+                <span className="block truncate text-xs text-slate-500">{[p?.role, p?.company].filter(Boolean).join(' · ') || 'Amici dal ' + new Date(f.since).toLocaleDateString('it-IT')}</span>
+              </span>
+              <button onClick={() => remove(f, name)} aria-label={`Rimuovi ${name} dagli amici`} className="grid size-10 shrink-0 place-items-center rounded-xl text-slate-400 active:bg-rose-50 active:text-rose-600"><Trash2 className="size-4" /></button>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {tel ? <a href={`tel:${tel}`} className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><Phone className="size-4" />Chiama</a> : <span />}
+              {p?.email ? <a href={`mailto:${p.email}`} className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><Mail className="size-4" />Email</a> : <span />}
+              {f.slug && f.published ? <a href={`?c=${f.slug}`} target="_blank" rel="noopener" className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><BookUser className="size-4" />Card</a> : <span />}
+            </div>
+          </motion.div>
+        )
+      })}
+    </div>
+  )
+}
+
+/* ---------------- Statistiche ---------------- */
+export function StatsPanel({ published }: { published: boolean }) {
+  const [st, setSt] = useState<Stats | null>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => { backend.myStats().then(setSt).catch(() => { setError(true); setSt({ views_total: 0, views_30: 0, saves_total: 0, saves_30: 0, friends: 0 }) }) }, [])
+  if (!st) return <div className="grid h-32 place-items-center"><Loader2 className="size-5 animate-spin text-slate-400" /></div>
+  const Tile = ({ icon, n, label, sub }: { icon: React.ReactNode; n: number; label: string; sub?: string }) => (
+    <div className="rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+      <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500">{icon}{label}</span>
+      <p className="mt-1 font-display text-3xl font-bold tabular-nums text-slate-900">{n}</p>
+      {sub && <p className="text-xs text-slate-500">{sub}</p>}
+    </div>
+  )
+  return (
+    <div className="space-y-3">
+      {error && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">Statistiche non disponibili: l’amministratore deve aggiornare il database (supabase/aggiornamento-amici-statistiche.sql).</p>}
+      {!published && <p className="rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-600">La card non è pubblica: attiva “Pubblica” nella scheda Account per iniziare a contare visite e salvataggi.</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Tile icon={<Eye className="size-3.5" />} n={st.views_30} label="Visite (30 giorni)" sub={`${st.views_total} in totale`} />
+        <Tile icon={<Download className="size-3.5" />} n={st.saves_30} label="Salvata in rubrica" sub={`${st.saves_total} in totale`} />
+        <Tile icon={<UserCheck className="size-3.5" />} n={st.friends} label="Amici" />
+        <Tile icon={<Users className="size-3.5" />} n={st.views_total ? Math.round((st.saves_total / st.views_total) * 100) : 0} label="% che ti salva" sub="salvataggi su visite" />
+      </div>
+      <p className="px-1 text-xs text-slate-500">Contano le aperture del tuo link pubblico (anche da QR e NFC), escluse le tue. Non registriamo chi ti visita.</p>
     </div>
   )
 }
