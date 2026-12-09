@@ -4,5 +4,5 @@
    La chiave anon è pubblica per design: i dati sono protetti dalle regole in supabase/schema.sql. */
 window.WHITECARD_CONFIG = {
   supabaseUrl: 'https://ildsevitkuohjggwyaaq.supabase.co',
-  supabaseAnonKey: '',
+  supabaseAnonKey: 'sb_publishable_pjmvWqdRChIq9QusXMktbw_WZVVE94l',
 }
