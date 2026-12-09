@@ -245,7 +245,7 @@ function Studio() {
     ...(isAdmin ? [{ v: 'members' as AccTab, label: 'Team e iscritti', icon: <Users className="size-4" /> }] : []),
   ]
   const areaNav = (cls: string) => user ? (
-    <nav className={`flex gap-2 overflow-x-auto [scrollbar-width:none] ${cls}`}>
+    <nav className={`flex flex-wrap justify-center gap-2 ${cls}`}>
       {areaItems.map(i => (
         <button key={i.v} onClick={() => { setAccTab(i.v); setSheet('account') }}
           className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
