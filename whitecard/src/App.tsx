@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Copy, Download, Eye, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact, Loader2 } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Check, Copy, Download, Eye, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact, Loader2, CalendarDays, HeartHandshake, BarChart3, Users } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { CardView, QrSvg } from './CardView'
 import { BlocksPanel, Library, ProfilePanel, StylePanel, type Api } from './Editor'
 import {
@@ -9,7 +9,7 @@ import {
 } from './model'
 import { Segmented, Sheet, Toast, haptic } from './ui'
 import { SlugTakenError, backend, type User } from './backend'
-import { AccountPanel, AuthScreen, NewPasswordForm, PublicView, type Sync } from './Auth'
+import { AccountPanel, AuthScreen, NewPasswordForm, PublicView, type AccTab, type Sync } from './Auth'
 
 /* Product name lives here only — swap after trademark clearance. */
 const BRAND = 'whitecard'
@@ -127,6 +127,9 @@ function Studio() {
   }, [])
 
   const [syncErr, setSyncErr] = useState('')
+  const [accTab, setAccTab] = useState<AccTab>('card')
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => { setIsAdmin(false); if (user) backend.getMember(user).then(m => setIsAdmin(m.isAdmin)).catch(() => {}) }, [user])
   const saveNow = async (manual: boolean) => {
     if (!user) { say('Salvato su questo dispositivo'); return }
     setSync('syncing')
@@ -230,8 +233,24 @@ function Studio() {
       <Toast toast={toast} onUndo={undo} />
     </div>
   )
+  const areaItems: { v: AccTab; label: string; icon: ReactNode }[] = [
+    { v: 'events', label: 'Impegni', icon: <CalendarDays className="size-4" /> },
+    { v: 'friends', label: 'Amici', icon: <HeartHandshake className="size-4" /> },
+    { v: 'stats', label: 'Statistiche', icon: <BarChart3 className="size-4" /> },
+    ...(isAdmin ? [{ v: 'members' as AccTab, label: 'Team e iscritti', icon: <Users className="size-4" /> }] : []),
+  ]
+  const areaNav = (cls: string) => user ? (
+    <nav className={`flex gap-2 overflow-x-auto [scrollbar-width:none] ${cls}`}>
+      {areaItems.map(i => (
+        <button key={i.v} onClick={() => { setAccTab(i.v); setSheet('account') }}
+          className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+          <span style={{ color: 'var(--accent)' }}>{i.icon}</span>{i.label}
+        </button>
+      ))}
+    </nav>
+  ) : null
   const accountBtn = (cls: string) => (
-    <button onClick={() => setSheet('account')} aria-label="Account" className={`grid shrink-0 place-items-center overflow-hidden rounded-full ring-1 ring-slate-200 ${cls}`}>
+    <button onClick={() => { setAccTab('card'); setSheet('account') }} aria-label="Account" className={`grid shrink-0 place-items-center overflow-hidden rounded-full ring-1 ring-slate-200 ${cls}`}>
       {user?.avatar ? <img src={user.avatar} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
         : user ? <span className="grid size-full place-items-center font-display text-sm font-bold text-white" style={{ background: 'var(--accent)' }}>{(user.name || user.email)[0]?.toUpperCase()}</span>
         : <UserRound className="size-5 text-slate-500" />}
@@ -263,10 +282,12 @@ function Studio() {
             {accountBtn('size-10 bg-white')}
           </div>
         </div>
+        {areaNav('mx-auto mt-3 max-w-5xl')}
       </header>
 
       <main className="mx-auto flex max-w-6xl flex-col items-start justify-center gap-8 lg:flex-row lg:px-4 lg:py-10">
         <section className={`w-full px-4 pb-36 pt-6 lg:sticky lg:top-24 lg:block lg:max-w-[420px] lg:px-0 lg:pb-0 lg:pt-0 ${mode === 'preview' ? 'block' : 'hidden'}`}>
+          {areaNav('-mx-4 mb-4 px-4 lg:hidden')}
           <InstallHint />
           <CardView state={state} highlight={highlight} {...actProps} />
         </section>
@@ -277,6 +298,7 @@ function Studio() {
             <div className="flex items-center gap-2">{saveBtn('h-11 rounded-full')}<button onClick={() => setSheet('presets')} aria-label="Stili" className="grid size-11 place-items-center rounded-full bg-white text-slate-800 ring-1 ring-slate-200"><Sparkles className="size-4" style={{ color: 'var(--accent)' }} /></button></div>
             {accountBtn('ml-2 size-11 bg-white')}
           </div>
+          {areaNav('px-5 pt-3 lg:hidden')}
           <div className="hidden pb-4 lg:block">
             <h3 className="font-display text-lg font-bold text-slate-900">Personalizza il tuo biglietto</h3>
             <p className="mt-0.5 text-xs text-slate-500">Le modifiche si aggiornano in tempo reale nell’anteprima.</p>
@@ -309,7 +331,7 @@ function Studio() {
         <PresetList onPick={applyPreset} onReset={() => { snapshot(); try { localStorage.removeItem(KEY) } catch { /* noop */ } setState(PRESETS[0].make()); setSheet(null); say('Dati salvati cancellati', true) }} />
       </Sheet>
       <Sheet open={sheet === 'account'} onClose={() => setSheet(null)} title={user ? 'Il tuo account' : 'Account'}>
-        <AccountPanel user={user} state={state} published={published} sync={sync}
+        <AccountPanel key={accTab + String(sheet === 'account')} initialTab={accTab} user={user} state={state} published={published} sync={sync}
           setPublished={v => { setPublished(v); say(v ? 'Card pubblicata: il link è attivo' : 'Card non più pubblica') }}
           onSignOut={signOut} onCopy={async t => say(await copyText(t) ? 'Link copiato' : 'Copia non riuscita')} say={say} copy={copyText}
           onLogin={() => { setSheet(null); setSkipAuth(false); try { localStorage.removeItem('whitecard.skipAuth') } catch { /* noop */ } }}

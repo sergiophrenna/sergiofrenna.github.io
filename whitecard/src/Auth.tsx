@@ -94,12 +94,13 @@ export function NewPasswordForm({ onDone }: { onDone: (msg: string) => void }) {
 
 export type Sync = 'local' | 'syncing' | 'synced' | 'offline' | 'error'
 
-export function AccountPanel({ user, state, published, setPublished, sync, onSignOut, onDeleteCloud, onCopy, onLogin, say, copy }: {
-  user: User | null; state: CardState; published: boolean; setPublished: (v: boolean) => void; sync: Sync
+export type AccTab = 'card' | 'events' | 'friends' | 'stats' | 'members'
+export function AccountPanel({ initialTab = 'card', user, state, published, setPublished, sync, onSignOut, onDeleteCloud, onCopy, onLogin, say, copy }: {
+  initialTab?: AccTab; user: User | null; state: CardState; published: boolean; setPublished: (v: boolean) => void; sync: Sync
   onSignOut: () => void; onDeleteCloud: () => void; onCopy: (t: string) => void; onLogin: () => void
   say: (m: string) => void; copy: (t: string) => Promise<boolean>
 }) {
-  const [tab, setTab] = useState<'card' | 'events' | 'friends' | 'stats' | 'members'>('card')
+  const [tab, setTab] = useState<AccTab>(initialTab)
   const [member, setMember] = useState<MemberInfo | null>(null)
   useEffect(() => { if (user) backend.getMember(user).then(setMember).catch(() => setMember({ newsletter: false, isAdmin: false, role: 'user' })) }, [user])
   const setNewsletter = async (v: boolean) => {
