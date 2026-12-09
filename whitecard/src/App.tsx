@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { CardView, QrSvg } from './CardView'
 import { BlocksPanel, Library, ProfilePanel, StylePanel, type Api } from './Editor'
 import {
-  BLOCK_META, COMPANY, PRESETS, activeFields, buildVCard, cardUrl, fullName, RIVAL, exclusive, migrate, newBlock, normalizeUrl,
+  BLOCK_META, COMPANY, PRESETS, activeFields, buildVCard, cardUrl, fullName, RIVAL, exclusive, migrate, newBlock,
   type BlockType, type CardState, type Profile,
 } from './model'
 import { Segmented, Sheet, Toast, haptic } from './ui'
@@ -346,7 +346,7 @@ function Studio() {
         <NewPasswordForm onDone={m => { setRecovery(false); say(m) }} />
       </Sheet>
       <Sheet open={sheet === 'share'} onClose={() => setSheet(null)} title={fullName(state.profile)}>
-        <SharePanel state={state} setState={setState} onDownload={downloadVcf} say={say} />
+        <SharePanel state={state} setState={setState} onDownload={downloadVcf} say={say} online={!!user && published} />
       </Sheet>
     </div>
   )
@@ -427,14 +427,14 @@ function PresetList({ onPick, onReset }: { onPick: (i: number) => void; onReset:
   )
 }
 
-function SharePanel({ state, setState, onDownload, say }: {
+function SharePanel({ state, setState, onDownload, say, online }: {
   state: CardState; setState: (fn: (s: CardState) => CardState) => void
-  onDownload: () => void; say: (m: string) => void
+  onDownload: () => void; say: (m: string) => void; online: boolean
 }) {
   const qrBlock = state.blocks.find(b => b.type === 'qr')
-  const [mode, setMode] = useState<'vcard' | 'url'>(qrBlock?.type === 'qr' ? qrBlock.data.mode : 'vcard')
+  const [mode, setMode] = useState<'vcard' | 'url'>(online ? 'url' : 'vcard')
   const p = state.profile, f = activeFields(state)
-  const payload = mode === 'vcard' ? buildVCard(state, true) : (normalizeUrl(p.website) || cardUrl(state))
+  const payload = mode === 'vcard' ? buildVCard(state, true) : cardUrl(state)
   const rows = ([
     ['Nome', fullName(p)], ['Ruolo', f.role ? p.role : ''], ['Azienda', f.company ? p.company : ''],
     ['Telefono', f.phone ? p.phone : ''], ['Email', f.email ? p.email : ''], ['Sito', f.website ? p.website : ''],
@@ -451,13 +451,13 @@ function SharePanel({ state, setState, onDownload, say }: {
       <p className="-mt-1 text-left text-xs text-slate-500">Inquadra con la fotocamera per {mode === 'vcard' ? 'salvare il contatto' : 'aprire la pagina'}</p>
       <div className="mt-4">
         <Segmented id="share-qr" value={mode} onChange={v => { setMode(v); if (qrBlock) setState(s => ({ ...s, blocks: s.blocks.map(b => b.type === 'qr' ? { ...b, data: { mode: v } } : b) })) }}
-          options={[{ v: 'vcard', label: 'Contatto (offline)' }, { v: 'url', label: 'Link pagina' }]} />
+          options={[{ v: 'url', label: 'Link card' }, { v: 'vcard', label: 'Contatto (offline)' }]} />
       </div>
       <motion.div key={mode} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
         className="mx-auto my-5 inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-inner">
         <QrSvg text={payload} className="size-[200px]" />
       </motion.div>
-      <p className="mb-4 px-2 text-[11px] text-slate-500">{mode === 'vcard' ? 'Questo QR contiene direttamente la vCard: funziona anche senza connessione internet.' : `Rimanda a ${payload.replace(/^https?:\/\//, '')}`}</p>
+      <p className="mb-4 px-2 text-[11px] text-slate-500">{mode === 'vcard' ? 'Salva subito il contatto, anche senza internet, ma non permette di aggiungervi come amici.' : online ? `Apre la tua card (${payload.replace(/^https?:\/\//, '')}): da lì si salva il contatto e ci si aggiunge agli amici.` : 'Il link funziona solo dopo aver fatto l’accesso e pubblicato la card (Account).'}</p>
       <div className="flex gap-2">
         <button onClick={copyContacts} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-sm font-semibold text-slate-800 active:bg-slate-200"><Copy className="size-4" />Copia recapiti</button>
         <button onClick={onDownload} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-white" style={{ background: 'var(--accent)' }}><Download className="size-4" />Scarica .vcf</button>

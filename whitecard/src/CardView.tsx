@@ -241,7 +241,7 @@ export function CardView({ state, highlight, onSave, onShare, onAct, exportMode 
         </Section>
       )
       case 'qr': {
-        const text = b.data.mode === 'vcard' ? buildVCard(state, true) : (normalizeUrl(p.website) || cardUrl(state))
+        const text = b.data.mode === 'vcard' ? buildVCard(state, true) : cardUrl(state)
         return (
           <Section key={k(b)} hl={hl(b)}>
             <div className="flex items-center gap-4 rounded-2xl bg-slate-50 p-3 text-left dark:bg-slate-800/60">
