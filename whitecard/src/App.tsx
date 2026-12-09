@@ -452,7 +452,7 @@ function SharePanel({ state, setState, onDownload, say, online, onPublish }: {
       <p className="-mt-1 text-left text-xs text-slate-500">Inquadra con la fotocamera per {mode === 'vcard' ? 'salvare il contatto' : 'aprire la pagina'}</p>
       <div className="mt-4">
         <Segmented id="share-qr" value={mode} onChange={v => { setMode(v); if (qrBlock) setState(s => ({ ...s, blocks: s.blocks.map(b => b.type === 'qr' ? { ...b, data: { mode: v } } : b) })) }}
-          options={[{ v: 'url', label: 'Link card' }, { v: 'vcard', label: 'Contatto (offline)' }]} />
+          options={[{ v: 'url', label: 'Apri la card' }, { v: 'vcard', label: 'Salva in rubrica' }]} />
       </div>
       <motion.div key={mode} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
         className="mx-auto my-5 inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-inner">
