@@ -1,6 +1,6 @@
 /* whitecard service worker: app shell offline, network-first so updates arrive on next open. Bump VERSION on each release. */
-const VERSION = 'whitecard-v1'
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png']
+const VERSION = 'whitecard-v2'
+const SHELL = ['./', './index.html', './manifest.webmanifest', './config.js', './icon-180.png', './icon-192.png', './icon-512.png']
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()))

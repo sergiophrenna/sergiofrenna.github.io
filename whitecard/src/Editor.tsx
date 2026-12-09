@@ -6,7 +6,7 @@ import {
 import { type ReactNode } from 'react'
 import {
   BLOCK_META, SWATCHES, uid, type Block, type BlockType, type ButtonStyle, type CardState,
-  type HeaderLayout, type LinkKind, type Profile,
+  type HeaderLayout, type LinkKind, type Profile, publicBase,
 } from './model'
 import { Brand } from './CardView'
 import { Field, Segmented, Toggle, haptic } from './ui'
@@ -342,10 +342,10 @@ export function StylePanel({ state, setTheme, setSlug }: {
 
       <H>Indirizzo della card</H>
       <label className="flex h-12 items-center rounded-xl border border-slate-200 bg-white pl-3.5 text-[16px] focus-within:border-slate-900 focus-within:ring-4 focus-within:ring-slate-900/10">
-        <span className="text-slate-400">whitecard.app/</span>
+        <span className="max-w-[55%] truncate text-slate-400">{publicBase().replace(/^https?:\/\//, '')}</span>
         <input value={state.slug} onChange={e => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24))} className="h-full min-w-0 flex-1 bg-transparent pr-3 outline-none" aria-label="Indirizzo della card" />
       </label>
-      <p className="mt-1.5 px-1 text-xs text-slate-500">Esempio di indirizzo pubblico: usato dal QR “Link pagina” se non hai un sito.</p>
+      <p className="mt-1.5 px-1 text-xs text-slate-500">Il tuo link pubblico (attivalo da Account). Lo usa anche il QR “Link pagina” se non hai un sito.</p>
     </div>
   )
 }

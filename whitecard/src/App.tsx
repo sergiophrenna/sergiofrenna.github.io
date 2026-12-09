@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Copy, Download, Eye, FileCode2, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact } from 'lucide-react'
+import { Check, Copy, Download, Eye, FileCode2, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CardView, QrSvg, initials } from './CardView'
@@ -9,10 +9,13 @@ import {
   type BlockType, type CardState, type Profile,
 } from './model'
 import { Segmented, Sheet, Toast, haptic } from './ui'
+import { SlugTakenError, backend, type User } from './backend'
+import { AccountPanel, AuthScreen, NewPasswordForm, PublicView, type Sync } from './Auth'
 
 /* Product name lives here only — swap after trademark clearance. */
 const BRAND = 'whitecard'
 const KEY = 'whitecard.card.v2'
+const OWNER = 'whitecard.card.owner' /* account that owns the local copy */
 
 const load = (): CardState => {
   try { const s = migrate(JSON.parse(localStorage.getItem(KEY) || 'null')); if (s) return s } catch { /* ignore */ }
@@ -52,12 +55,28 @@ function exportHtml(s: CardState) {
 
 type Tab = 'profile' | 'blocks' | 'style'
 
+/** First card for a brand-new account: the classic layout, filled with the account identity. */
+function starterCard(u: User): CardState {
+  const s = PRESETS[0].make()
+  const [first = '', ...rest] = (u.name || '').split(' ')
+  const handle = (u.email.split('@')[0] || 'me').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'me'
+  s.slug = `${handle}-${Math.floor(100 + Math.random() * 900)}`
+  s.profile = { avatar: u.avatar, firstName: first || handle, lastName: rest.join(' '), role: '', company: '', bio: '', phone: '', email: u.email, website: '', address: '', whatsapp: '', telegram: '' }
+  for (const b of s.blocks) if (b.type === 'social') b.data.items = b.data.items.map(i => ({ ...i, url: '' }))
+  return s
+}
+
 export default function App() {
+  const slug = new URLSearchParams(location.search).get('c')
+  return slug ? <PublicView slug={slug} /> : <Studio />
+}
+
+function Studio() {
   const [state, setState] = useState<CardState>(load)
   const [mode, setMode] = useState<'preview' | 'edit'>('preview')
   const [tab, setTab] = useState<Tab>('blocks')
   const [openId, setOpenId] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<null | 'add' | 'share' | 'presets'>(null)
+  const [sheet, setSheet] = useState<null | 'add' | 'share' | 'presets' | 'account'>(null)
   const [toast, setToast] = useState<{ id: number; msg: string; undo?: boolean } | null>(null)
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [highlight, setHighlight] = useState<{ id: string; n: number } | null>(null)
@@ -65,6 +84,57 @@ export default function App() {
   const lastEdit = useRef({ id: '', t: 0 })
   const toastTimer = useRef(0)
   const firstRun = useRef(true)
+
+  /* ---- account & cloud sync ---- */
+  const [user, setUser] = useState<User | null>(null)
+  const [authReady, setAuthReady] = useState(false)
+  const [skipAuth, setSkipAuth] = useState(() => { try { return localStorage.getItem('whitecard.skipAuth') === '1' } catch { return false } })
+  const [published, setPublished] = useState(false)
+  const [sync, setSync] = useState<Sync>('local')
+  const [recovery, setRecovery] = useState(false)
+  const [online, setOnline] = useState(navigator.onLine)
+  const remoteReady = useRef(false)
+
+  useEffect(() => {
+    let alive = true
+    const hydrate = async (u: User | null) => {
+      if (!alive) return
+      setUser(u); remoteReady.current = false
+      if (!u) { setSync('local'); return }
+      setSync('syncing')
+      try {
+        const r = await backend.loadCard()
+        if (r) { setState(r.card); setPublished(r.published) }
+        else {
+          let hasLocal = false; try { const owner = localStorage.getItem(OWNER); hasLocal = !!localStorage.getItem(KEY) && (!owner || owner === u.id) } catch { /* noop */ }
+          setState(s => hasLocal ? { ...s, profile: { ...s.profile, email: s.profile.email || u.email } } : starterCard(u))
+          setPublished(false)
+        }
+        setSync('synced')
+        try { localStorage.setItem(OWNER, u.id) } catch { /* noop */ }
+      } catch { setSync('error') }
+      remoteReady.current = true
+    }
+    backend.getUser().then(u => { setAuthReady(true); hydrate(u) }).catch(() => setAuthReady(true))
+    const off = backend.onAuth((u, ev) => { if (ev === 'password_recovery') setRecovery(true); else hydrate(u) })
+    const on = () => setOnline(true), offl = () => setOnline(false)
+    window.addEventListener('online', on); window.addEventListener('offline', offl)
+    return () => { alive = false; off(); window.removeEventListener('online', on); window.removeEventListener('offline', offl) }
+  }, [])
+
+  useEffect(() => {
+    if (!user || !remoteReady.current) return
+    if (!online) { setSync('offline'); return }
+    setSync('syncing')
+    const t = window.setTimeout(() => {
+      backend.saveCard(state, published).then(() => setSync('synced')).catch(e => {
+        setSync('error')
+        if (e instanceof SlugTakenError) say(`L’indirizzo “${state.slug}” è già usato: cambialo in Stile`)
+      })
+    }, 900)
+    return () => clearTimeout(t)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, published, user, online])
 
   useEffect(() => {
     if (firstRun.current) { firstRun.current = false; return }
@@ -138,6 +208,23 @@ export default function App() {
   const actProps = { onSave: downloadVcf, onShare: () => setSheet('share'), onAct: (m: string) => say(`Anteprima · apertura ${m}`) }
   const enabled = state.blocks.filter(b => b.enabled).length
   const pageBg = state.theme.dark ? 'bg-slate-950' : 'bg-slate-100'
+  const accentStyle = { '--accent': state.theme.color } as CSSProperties
+  const signOut = async () => { await backend.signOut(); setSheet(null); try { localStorage.removeItem(KEY); localStorage.removeItem(OWNER) } catch { /* noop */ } setState(PRESETS[0].make()); setPublished(false); setSkipAuth(false); try { localStorage.removeItem('whitecard.skipAuth') } catch { /* noop */ } say('Sei uscito') }
+
+  if (!authReady) return <div className="grid min-h-[100dvh] place-items-center bg-slate-100"><Loader2 className="size-6 animate-spin text-slate-400" /></div>
+  if (!user && !skipAuth) return (
+    <div className="min-h-[100dvh] bg-slate-100 font-sans text-slate-800 antialiased" style={accentStyle}>
+      <AuthScreen onSkip={() => { setSkipAuth(true); try { localStorage.setItem('whitecard.skipAuth', '1') } catch { /* noop */ } }} />
+      <Toast toast={toast} onUndo={undo} />
+    </div>
+  )
+  const accountBtn = (cls: string) => (
+    <button onClick={() => setSheet('account')} aria-label="Account" className={`grid shrink-0 place-items-center overflow-hidden rounded-full ring-1 ring-slate-200 ${cls}`}>
+      {user?.avatar ? <img src={user.avatar} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
+        : user ? <span className="grid size-full place-items-center font-display text-sm font-bold text-white" style={{ background: 'var(--accent)' }}>{(user.name || user.email)[0]?.toUpperCase()}</span>
+        : <UserRound className="size-5 text-slate-500" />}
+    </button>
+  )
 
   const panel = tab === 'profile'
     ? <ProfilePanel p={state.profile} set={setProfile} onPhoto={onPhoto} />
@@ -150,10 +237,11 @@ export default function App() {
       {/* Desktop toolbar (from the original eCard Studio header) */}
       <header className="sticky top-0 z-30 hidden border-b border-slate-200/80 bg-white/80 px-4 py-3 backdrop-blur-md lg:block">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
-          <Logo saved={saved} />
+          <Logo saved={saved} sync={sync} />
           <div className="flex items-center gap-2">
             <button onClick={() => setSheet('presets')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-100 px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-200"><Sparkles className="size-4" />Preset</button>
             <button onClick={() => setSheet('share')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-sm font-semibold text-white hover:bg-slate-800"><Share2 className="size-4" />Condividi & esporta</button>
+            {accountBtn('size-10 bg-white')}
           </div>
         </div>
       </header>
@@ -166,8 +254,9 @@ export default function App() {
 
         <aside className={`w-full bg-slate-100 pb-36 lg:block lg:w-[480px] lg:rounded-[2rem] lg:border lg:border-slate-200/80 lg:bg-white lg:p-6 lg:pb-6 lg:shadow-xl ${mode === 'edit' ? 'block' : 'hidden'}`}>
           <div className="flex items-center justify-between px-5 pb-1 pt-6 lg:hidden">
-            <Logo saved={saved} />
+            <Logo saved={saved} sync={sync} />
             <button onClick={() => setSheet('presets')} className="flex h-11 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-slate-800 ring-1 ring-slate-200"><Sparkles className="size-4" style={{ color: 'var(--accent)' }} />Preset</button>
+            {accountBtn('ml-2 size-11 bg-white')}
           </div>
           <div className="hidden pb-4 lg:block">
             <h3 className="font-display text-lg font-bold text-slate-900">Personalizza il tuo biglietto</h3>
@@ -200,6 +289,16 @@ export default function App() {
       <Sheet open={sheet === 'presets'} onClose={() => setSheet(null)} title="Preset di esempio">
         <PresetList onPick={applyPreset} onReset={() => { snapshot(); try { localStorage.removeItem(KEY) } catch { /* noop */ } setState(PRESETS[0].make()); setSheet(null); say('Dati salvati cancellati', true) }} />
       </Sheet>
+      <Sheet open={sheet === 'account'} onClose={() => setSheet(null)} title={user ? 'Il tuo account' : 'Account'}>
+        <AccountPanel user={user} state={state} published={published} sync={sync}
+          setPublished={v => { setPublished(v); say(v ? 'Card pubblicata: il link è attivo' : 'Card non più pubblica') }}
+          onSignOut={signOut} onCopy={async t => say(await copyText(t) ? 'Link copiato' : 'Copia non riuscita')}
+          onLogin={() => { setSheet(null); setSkipAuth(false); try { localStorage.removeItem('whitecard.skipAuth') } catch { /* noop */ } }}
+          onDeleteCloud={async () => { try { await backend.deleteCard(); await signOut(); say('Card eliminata dal cloud: resta su questo dispositivo') } catch { say('Eliminazione non riuscita') } }} />
+      </Sheet>
+      <Sheet open={recovery} onClose={() => setRecovery(false)} title="Imposta una nuova password">
+        <NewPasswordForm onDone={m => { setRecovery(false); say(m) }} />
+      </Sheet>
       <Sheet open={sheet === 'share'} onClose={() => setSheet(null)} title={fullName(state.profile)}>
         <SharePanel state={state} setState={setState} onDownload={downloadVcf} onExport={doExport} onCopyExport={copyExport} say={say} />
       </Sheet>
@@ -207,7 +306,7 @@ export default function App() {
   )
 }
 
-function Logo({ saved }: { saved: 'idle' | 'saving' | 'saved' }) {
+function Logo({ saved, sync }: { saved: 'idle' | 'saving' | 'saved'; sync: Sync }) {
   return (
     <div className="flex items-center gap-2.5">
       <div className="grid size-8 place-items-center rounded-xl text-white shadow-sm" style={{ background: 'var(--accent)' }}><Contact className="size-4" /></div>
@@ -215,8 +314,9 @@ function Logo({ saved }: { saved: 'idle' | 'saving' | 'saved' }) {
         <h1 className="font-display text-base font-bold leading-none tracking-tight text-slate-900">{BRAND}</h1>
         <p className="mt-0.5 h-4 text-[11px] text-slate-500">
           <AnimatePresence mode="wait" initial={false}>
-            <motion.span key={saved} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="inline-flex items-center gap-1">
-              {saved === 'idle' ? 'Biglietto digitale • Zero abbonamenti' : saved === 'saving' ? 'Salvataggio…' : <><Check className="size-3 text-emerald-600" />Salvato su questo dispositivo</>}
+            <motion.span key={saved + sync} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="inline-flex items-center gap-1">
+              {sync === 'syncing' ? 'Sincronizzazione…' : sync === 'synced' ? <><Check className="size-3 text-emerald-600" />Salvato nel cloud</> : sync === 'offline' ? 'Offline · si sincronizza dopo' : sync === 'error' ? 'Sincronizzazione non riuscita'
+                : saved === 'idle' ? 'Biglietto digitale • Zero abbonamenti' : saved === 'saving' ? 'Salvataggio…' : <><Check className="size-3 text-emerald-600" />Salvato su questo dispositivo</>}
             </motion.span>
           </AnimatePresence>
         </p>

@@ -162,7 +162,10 @@ export const PRESETS: { id: string; label: string; desc: string; make: () => Car
 export const normalizeUrl = (u: string) => { const t = (u || '').trim(); return !t ? '' : /^https?:\/\//i.test(t) ? t : 'https://' + t }
 export const cleanPhone = (p: string) => (p || '').replace(/[^+\d]/g, '')
 export const fullName = (p: Profile) => `${p.firstName} ${p.lastName}`.trim() || 'Nome Cognome'
-export const cardUrl = (s: CardState) => `https://whitecard.app/${s.slug || 'me'}`
+/** Public page of a card: this same app with ?c=slug (falls back to an example domain inside sandboxed previews). */
+export const publicBase = () => (location.protocol === 'https:' || location.hostname === 'localhost') && window.self === window.top
+  ? `${location.origin}${location.pathname}?c=` : 'https://whitecard.app/?c='
+export const cardUrl = (s: CardState) => publicBase() + (s.slug || 'me')
 const on = <T extends BlockType>(s: CardState, t: T) =>
   s.blocks.find(b => b.type === t && b.enabled) as Extract<Block, { type: T }> | undefined
 
