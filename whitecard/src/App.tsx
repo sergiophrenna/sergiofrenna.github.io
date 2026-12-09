@@ -160,6 +160,7 @@ export default function App() {
 
       <main className="mx-auto flex max-w-6xl flex-col items-start justify-center gap-8 lg:flex-row lg:px-4 lg:py-10">
         <section className={`w-full px-4 pb-36 pt-6 lg:sticky lg:top-24 lg:block lg:max-w-[420px] lg:px-0 lg:pb-0 lg:pt-0 ${mode === 'preview' ? 'block' : 'hidden'}`}>
+          <InstallHint />
           <CardView state={state} highlight={highlight} {...actProps} />
         </section>
 
@@ -330,6 +331,43 @@ function SharePanel({ state, setState, onDownload, onExport, onCopyExport, say }
         <button onClick={onCopyExport} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-slate-600 active:bg-slate-100"><FileCode2 className="size-4" />Copia l’HTML negli appunti</button>
         <p className="text-[11px] leading-normal text-slate-500">Pagina autonoma senza editor, da caricare su GitHub Pages, Netlify o sul tuo sito. Se il download è bloccato dall’anteprima, usa “Copia l’HTML”.</p>
       </div>
+    </div>
+  )
+}
+
+/* "Install the app" hint: native prompt on Android/Chrome, instructions on iOS Safari. Hidden once installed. */
+type BIP = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+function InstallHint() {
+  const [evt, setEvt] = useState<BIP | null>(null)
+  const [hidden, setHidden] = useState(() => {
+    try {
+      const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone
+      return !!standalone || window.self !== window.top || localStorage.getItem('whitecard.install.off') === '1'
+    } catch { return true }
+  })
+  useEffect(() => {
+    const h = (e: Event) => { e.preventDefault(); setEvt(e as BIP) }
+    window.addEventListener('beforeinstallprompt', h)
+    const done = () => setHidden(true)
+    window.addEventListener('appinstalled', done)
+    return () => { window.removeEventListener('beforeinstallprompt', h); window.removeEventListener('appinstalled', done) }
+  }, [])
+  if (hidden) return null
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const close = () => { try { localStorage.setItem('whitecard.install.off', '1') } catch { /* noop */ } setHidden(true) }
+  return (
+    <div className="mb-4 flex items-start gap-3 rounded-2xl bg-white p-3.5 text-left shadow-sm ring-1 ring-slate-200 lg:mb-6">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: 'var(--accent)' }}><Contact className="size-5" /></span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-slate-900">Installa {BRAND} sul telefono</p>
+        <p className="mt-0.5 text-xs leading-snug text-slate-500">
+          {evt ? 'Funziona offline e si apre come un’app.'
+            : ios ? <>In Safari tocca <Share2 className="inline size-3.5 -translate-y-px" /> Condividi, poi “Aggiungi alla schermata Home”.</>
+            : 'Dal menu del browser scegli “Installa app” o “Aggiungi a schermata Home”.'}
+        </p>
+        {evt && <button onClick={async () => { await evt.prompt(); const r = await evt.userChoice; if (r.outcome === 'accepted') setHidden(true) }} className="mt-2 h-10 rounded-xl px-4 text-sm font-semibold text-white" style={{ background: 'var(--accent)' }}>Installa app</button>}
+      </div>
+      <button onClick={close} aria-label="Chiudi suggerimento" className="-m-1 grid size-10 shrink-0 place-items-center rounded-xl text-slate-400 active:bg-slate-100">✕</button>
     </div>
   )
 }
