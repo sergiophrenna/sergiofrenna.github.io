@@ -36,7 +36,7 @@ export function QrSvg({ text, className }: { text: string; className?: string })
 }
 
 export const initials = (first: string, last: string) =>
-  [first.replace(/^(Dott\.?(ssa)?|Avv\.|Ing\.|Arch\.)\s*/i, '').trim()[0], last.trim()[0]].filter(Boolean).join('').toUpperCase() || '··'
+  [first.replace(/^(Dott\.?(ssa)?|Avv\.|Ing\.|Arch\.)\s*/i, '').trim()[0], last.trim()[0]].filter(Boolean).join('').toUpperCase() || ''
 
 function Section({ hl, children, className = '' }: { hl: boolean; children: ReactNode; className?: string }) {
   return (

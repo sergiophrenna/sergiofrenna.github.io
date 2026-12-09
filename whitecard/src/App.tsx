@@ -2,10 +2,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Copy, Download, Eye, FileCode2, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CardView, QrSvg, initials } from './CardView'
+import { CardView, QrSvg } from './CardView'
 import { BlocksPanel, Library, ProfilePanel, StylePanel, type Api } from './Editor'
 import {
-  BLOCK_META, PRESETS, activeFields, buildVCard, cardUrl, fullName, migrate, newBlock, normalizeUrl,
+  BLOCK_META, COMPANY, PRESETS, activeFields, buildVCard, cardUrl, fullName, migrate, newBlock, normalizeUrl,
   type BlockType, type CardState, type Profile,
 } from './model'
 import { Segmented, Sheet, Toast, haptic } from './ui'
@@ -55,13 +55,16 @@ function exportHtml(s: CardState) {
 
 type Tab = 'profile' | 'blocks' | 'style'
 
+const handleOf = (u: User) => (u.email.split('@')[0] || 'me').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'me'
+const slugFor = (u: User) => `${handleOf(u)}-${Math.floor(100 + Math.random() * 900)}`
+
 /** First card for a brand-new account: the classic layout, filled with the account identity. */
 function starterCard(u: User): CardState {
   const s = PRESETS[0].make()
   const [first = '', ...rest] = (u.name || '').split(' ')
-  const handle = (u.email.split('@')[0] || 'me').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'me'
-  s.slug = `${handle}-${Math.floor(100 + Math.random() * 900)}`
-  s.profile = { avatar: u.avatar, firstName: first || handle, lastName: rest.join(' '), role: '', company: '', bio: '', phone: '', email: u.email, website: '', address: '', whatsapp: '', telegram: '' }
+  const handle = handleOf(u)
+  s.slug = slugFor(u)
+  s.profile = { avatar: u.avatar, firstName: first || handle, lastName: rest.join(' '), role: '', company: COMPANY.name, bio: '', phone: '', email: u.email, website: '', address: '', whatsapp: '', telegram: '' }
   for (const b of s.blocks) if (b.type === 'social') b.data.items = b.data.items.map(i => ({ ...i, url: '' }))
   return s
 }
@@ -107,7 +110,7 @@ function Studio() {
         if (r) { setState(r.card); setPublished(r.published) }
         else {
           let hasLocal = false; try { const owner = localStorage.getItem(OWNER); hasLocal = !!localStorage.getItem(KEY) && (!owner || owner === u.id) } catch { /* noop */ }
-          setState(s => hasLocal ? { ...s, profile: { ...s.profile, email: s.profile.email || u.email } } : starterCard(u))
+          setState(s => hasLocal ? { ...s, slug: s.slug || slugFor(u), profile: { ...s.profile, email: s.profile.email || u.email } } : starterCard(u))
           setPublished(false)
         }
         setSync('synced')
@@ -198,8 +201,8 @@ function Studio() {
     setSheet(null); setTab('blocks'); setOpenId(b.id); markEdited(b.id); say(`${BLOCK_META[t].label} aggiunto`)
   }
   const applyPreset = (i: number) => {
-    snapshot(); setState(PRESETS[i].make()); setSheet(null); setOpenId(null); haptic(14)
-    say(`Preset “${PRESETS[i].label.split(' · ')[0]}” caricato`, true)
+    snapshot(); setState(cur => { const n = PRESETS[i].make(); return { ...n, slug: cur.slug, profile: cur.profile } }); setSheet(null); setOpenId(null); haptic(14)
+    say(`Stile “${PRESETS[i].label}” applicato`, true)
   }
   const downloadVcf = () => { tryDownload(buildVCard(state), 'text/vcard;charset=utf-8', `${safeName(state.profile)}.vcf`); haptic(18); say('File contatto (.vcf) scaricato') }
   const doExport = () => { tryDownload(exportHtml(state), 'text/html;charset=utf-8', `${safeName(state.profile).toLowerCase()}.html`); say('Pagina HTML standalone esportata') }
@@ -239,7 +242,7 @@ function Studio() {
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
           <Logo saved={saved} sync={sync} />
           <div className="flex items-center gap-2">
-            <button onClick={() => setSheet('presets')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-100 px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-200"><Sparkles className="size-4" />Preset</button>
+            <button onClick={() => setSheet('presets')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-100 px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-200"><Sparkles className="size-4" />Stili</button>
             <button onClick={() => setSheet('share')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-sm font-semibold text-white hover:bg-slate-800"><Share2 className="size-4" />Condividi & esporta</button>
             {accountBtn('size-10 bg-white')}
           </div>
@@ -255,7 +258,7 @@ function Studio() {
         <aside className={`w-full bg-slate-100 pb-36 lg:block lg:w-[480px] lg:rounded-[2rem] lg:border lg:border-slate-200/80 lg:bg-white lg:p-6 lg:pb-6 lg:shadow-xl ${mode === 'edit' ? 'block' : 'hidden'}`}>
           <div className="flex items-center justify-between px-5 pb-1 pt-6 lg:hidden">
             <Logo saved={saved} sync={sync} />
-            <button onClick={() => setSheet('presets')} className="flex h-11 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-slate-800 ring-1 ring-slate-200"><Sparkles className="size-4" style={{ color: 'var(--accent)' }} />Preset</button>
+            <button onClick={() => setSheet('presets')} className="flex h-11 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-slate-800 ring-1 ring-slate-200"><Sparkles className="size-4" style={{ color: 'var(--accent)' }} />Stili</button>
             {accountBtn('ml-2 size-11 bg-white')}
           </div>
           <div className="hidden pb-4 lg:block">
@@ -286,7 +289,7 @@ function Studio() {
 
       <Toast toast={toast} onUndo={undo} />
       <Sheet open={sheet === 'add'} onClose={() => setSheet(null)} title="Libreria blocchi"><Library state={state} onAdd={addBlock} /></Sheet>
-      <Sheet open={sheet === 'presets'} onClose={() => setSheet(null)} title="Preset di esempio">
+      <Sheet open={sheet === 'presets'} onClose={() => setSheet(null)} title="Stili">
         <PresetList onPick={applyPreset} onReset={() => { snapshot(); try { localStorage.removeItem(KEY) } catch { /* noop */ } setState(PRESETS[0].make()); setSheet(null); say('Dati salvati cancellati', true) }} />
       </Sheet>
       <Sheet open={sheet === 'account'} onClose={() => setSheet(null)} title={user ? 'Il tuo account' : 'Account'}>
@@ -367,7 +370,7 @@ function PresetList({ onPick, onReset }: { onPick: (i: number) => void; onReset:
         const s = pr.make()
         return (
           <motion.button key={pr.id} whileTap={{ scale: 0.98 }} onClick={() => onPick(i)} className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200">
-            <span className="grid size-14 shrink-0 place-items-center rounded-2xl font-display text-lg font-bold text-white" style={{ background: s.theme.color }}>{initials(s.profile.firstName, s.profile.lastName)}</span>
+            <span className="grid size-14 shrink-0 place-items-center rounded-2xl font-display text-lg font-bold text-white" style={{ background: s.theme.color }} />
             <span className="flex-1">
               <span className="block text-[15px] font-semibold">{pr.label}</span>
               <span className="block text-[13px] text-slate-500">{pr.desc}{s.theme.dark ? ' · scuro' : ''}</span>
@@ -376,7 +379,7 @@ function PresetList({ onPick, onReset }: { onPick: (i: number) => void; onReset:
         )
       })}
       <button onClick={onReset} className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-medium text-slate-600 active:bg-slate-100"><RotateCcw className="size-4" />Cancella dati salvati</button>
-      <p className="px-1 text-xs text-slate-500">Un preset sostituisce la card attuale: puoi annullare dal messaggio in basso.</p>
+      <p className="px-1 text-xs text-slate-500">Lo stile cambia blocchi e colori; nome e contatti restano. Puoi annullare dal messaggio in basso.</p>
     </div>
   )
 }

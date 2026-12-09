@@ -15,11 +15,6 @@ const GoogleG = () => (
   </svg>
 )
 
-const DemoNote = () => backend.mode === 'demo' ? (
-  <p className="rounded-xl bg-amber-50 px-3 py-2 text-left text-xs leading-snug text-amber-800 ring-1 ring-amber-200">
-    Modalità demo: gli account sono simulati su questo dispositivo. Con il backend configurato diventano account reali, condivisi tra i soci.
-  </p>
-) : null
 
 /** First screen: Google first (one tap for partners), email as alternative, local use as escape hatch. */
 export function AuthScreen({ onSkip }: { onSkip: () => void }) {
@@ -75,7 +70,6 @@ export function AuthScreen({ onSkip }: { onSkip: () => void }) {
             className="mt-2 h-10 text-sm font-medium text-slate-600">Password dimenticata?</button>
         )}
         {msg && <p role="status" className={`mt-3 rounded-xl px-3 py-2 text-sm ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>{msg.text}</p>}
-        <div className="mt-4"><DemoNote /></div>
       </motion.div>
       <button onClick={onSkip} className="mx-auto mt-5 h-11 px-4 text-sm font-medium text-slate-500">Continua senza account (solo su questo dispositivo)</button>
     </div>
@@ -144,7 +138,6 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
 
       <button onClick={onSignOut} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 font-semibold text-white"><LogOut className="size-4" />Esci</button>
       <button onClick={onDeleteCloud} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-rose-700 active:bg-rose-50"><Trash2 className="size-4" />Elimina la card dal cloud</button>
-      <DemoNote />
     </div>
   )
 }

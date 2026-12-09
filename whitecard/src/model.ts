@@ -70,90 +70,39 @@ export function newBlock(type: BlockType): Block {
 
 const blocks = (...types: BlockType[]) => types.map(newBlock)
 
-/* ---------- Presets (first = the original eCard Studio sample) ---------- */
+/* ---------- Azienda ---------- */
+export const COMPANY = { name: 'Mulciber Press' }
+
+const emptyProfile = (): Profile => ({
+  avatar: '', firstName: '', lastName: '', role: '', company: COMPANY.name, bio: '',
+  phone: '', email: '', website: '', address: '', whatsapp: '', telegram: '',
+})
+
+/* ---------- Preset di stile: cambiano blocchi e aspetto, i dati del profilo restano ---------- */
 export const PRESETS: { id: string; label: string; desc: string; make: () => CardState }[] = [
   {
-    id: 'conti', label: 'Giulia Conti · Consulente', desc: 'Il biglietto originale, stile Blinq',
+    id: 'classico', label: 'Classico', desc: 'Onda colorata, azioni rapide e social',
+    make: () => ({ v: 2, slug: '', blocks: blocks('header', 'actions', 'save', 'contacts', 'social'),
+      theme: { color: '#2563eb', dark: false, buttons: 'soft', header: 'wave' }, profile: emptyProfile() }),
+  },
+  {
+    id: 'scuro', label: 'Scuro', desc: 'Tema scuro, progetti e QR',
     make: () => {
-      const b = blocks('header', 'actions', 'save', 'contacts', 'social')
-      const s = b[4]; if (s.type === 'social') s.data.items = [
-        { id: uid(), kind: 'linkedin', label: 'LinkedIn', url: 'https://linkedin.com' },
-        { id: uid(), kind: 'instagram', label: 'Instagram', url: 'https://instagram.com' },
-        { id: uid(), kind: 'github', label: 'GitHub / Orcid', url: 'https://github.com' },
-      ]
-      return {
-        v: 2, slug: 'giulia-conti', blocks: b,
-        theme: { color: '#2563eb', dark: false, buttons: 'soft', header: 'wave' },
-        profile: {
-          avatar: '', firstName: 'Dott.ssa Giulia', lastName: 'Conti', role: 'Ricercatrice & Consulente Strategica',
-          company: 'Studio Associato Minerva • Milano',
-          bio: 'Supporto organizzazioni, istituzioni e team creativi nella progettazione digitale, comunicazione scientifica e sviluppo sostenibile.',
-          phone: '+39 340 123 4567', email: 'giulia.conti@esempio.it', website: 'https://www.giuliaconti.it',
-          address: 'Via Brera 28, 20121 Milano (MI)', whatsapp: '+39 340 123 4567', telegram: '',
-        },
-      }
+      const b = blocks('header', 'save', 'actions', 'projects', 'social', 'qr')
+      for (const x of b) if (x.type === 'actions') x.data = { call: false, email: true, whatsapp: false, telegram: true, website: true }
+      return { v: 2, slug: '', blocks: b, theme: { color: '#0f766e', dark: true, buttons: 'sharp', header: 'left' }, profile: emptyProfile() }
     },
   },
   {
-    id: 'dev', label: 'Marco Lenzi · Developer', desc: 'Scuro, GitHub, progetti e certificazioni',
+    id: 'fiera', label: 'Fiera', desc: 'Pillole, prenotazione call e QR per gli stand',
     make: () => {
-      const b = blocks('header', 'availability', 'save', 'actions', 'projects', 'badges', 'social', 'qr')
-      for (const x of b) {
-        if (x.type === 'actions') x.data = { call: false, email: true, whatsapp: false, telegram: true, website: true }
-        if (x.type === 'availability') x.data = { status: 'busy', note: 'Su un progetto fino a marzo, rispondo entro 48h' }
-        if (x.type === 'projects') x.data.items = [
-          { id: uid(), title: 'queuekit', desc: 'Job queue in Go · 4k★ su GitHub', url: 'https://github.com/marcolenzi/queuekit' },
-          { id: uid(), title: 'Fattura Lite', desc: 'App fatturazione per freelance', url: 'https://lenzi.dev/fattura' },
-        ]
-        if (x.type === 'badges') x.data.items = [
-          { id: uid(), label: 'AWS Solutions Architect', issuer: 'Amazon Web Services' },
-          { id: uid(), label: 'CKA Kubernetes', issuer: 'CNCF' },
-        ]
-        if (x.type === 'social') x.data.items = [
-          { id: uid(), kind: 'github', label: 'GitHub', url: 'https://github.com/marcolenzi' },
-          { id: uid(), kind: 'linkedin', label: 'LinkedIn', url: 'https://linkedin.com/in/marcolenzi' },
-        ]
-      }
-      return {
-        v: 2, slug: 'marco', blocks: b,
-        theme: { color: '#0f766e', dark: true, buttons: 'sharp', header: 'left' },
-        profile: {
-          avatar: '', firstName: 'Marco', lastName: 'Lenzi', role: 'Full-stack Engineer', company: 'Open source • Torino',
-          bio: 'TypeScript, Go, sistemi distribuiti. Maintainer di due librerie open source.',
-          phone: '+39 333 987 6543', email: 'marco@lenzi.dev', website: 'https://lenzi.dev', address: '',
-          whatsapp: '', telegram: 'marcolenzi',
-        },
-      }
-    },
-  },
-  {
-    id: 'designer', label: 'Sara Ferri · Designer', desc: 'Pillole, portfolio e prenotazione call',
-    make: () => {
-      const b = blocks('header', 'actions', 'booking', 'social', 'projects', 'save', 'qr')
+      const b = blocks('header', 'actions', 'booking', 'social', 'save', 'qr')
       for (const x of b) {
         if (x.type === 'actions') x.data = { call: true, email: true, whatsapp: true, telegram: false, website: false }
-        if (x.type === 'booking') x.data = { title: 'Call conoscitiva gratuita', url: 'https://calendly.com/saraferri/intro', duration: '20 min' }
-        if (x.type === 'social') x.data.items = [
-          { id: uid(), kind: 'portfolio', label: 'Portfolio', url: 'https://saraferri.design' },
-          { id: uid(), kind: 'instagram', label: 'Instagram', url: 'https://instagram.com/sara.ferri' },
-          { id: uid(), kind: 'linkedin', label: 'LinkedIn', url: 'https://linkedin.com/in/saraferri' },
-        ]
-        if (x.type === 'projects') x.data.items = [
-          { id: uid(), title: 'Fido Bank', desc: 'Redesign app conto: onboarding più semplice', url: 'https://saraferri.design/fido' },
-          { id: uid(), title: 'Clinica Nova', desc: 'Prenotazione visite in 3 tap', url: 'https://saraferri.design/nova' },
-        ]
+        if (x.type === 'booking') x.data = { title: 'Prenota un incontro', url: '', duration: '20 min' }
         if (x.type === 'qr') x.data.mode = 'url'
       }
-      return {
-        v: 2, slug: 'sara', blocks: b,
-        theme: { color: '#be123c', dark: false, buttons: 'pill', header: 'centered' },
-        profile: {
-          avatar: '', firstName: 'Sara', lastName: 'Ferri', role: 'Product Designer', company: 'Freelance • Bologna',
-          bio: 'Interfacce chiare per startup fintech e health.',
-          phone: '+39 347 555 0101', email: 'ciao@saraferri.design', website: 'https://saraferri.design', address: 'Bologna',
-          whatsapp: '+39 347 555 0101', telegram: '',
-        },
-      }
+      return { v: 2, slug: '', blocks: b, theme: { color: '#be123c', dark: false, buttons: 'pill', header: 'centered' }, profile: emptyProfile() }
     },
   },
 ]
