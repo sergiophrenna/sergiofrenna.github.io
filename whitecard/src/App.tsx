@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { CardView, QrSvg } from './CardView'
 import { BlocksPanel, Library, ProfilePanel, StylePanel, type Api } from './Editor'
 import {
-  BLOCK_META, COMPANY, PRESETS, activeFields, buildVCard, cardUrl, fullName, migrate, newBlock, normalizeUrl,
+  BLOCK_META, COMPANY, PRESETS, activeFields, buildVCard, cardUrl, fullName, RIVAL, exclusive, migrate, newBlock, normalizeUrl,
   type BlockType, type CardState, type Profile,
 } from './model'
 import { Segmented, Sheet, Toast, haptic } from './ui'
@@ -195,7 +195,12 @@ function Studio() {
   }
 
   const api: Api = {
-    patch: (id, fn) => { setState(s => ({ ...s, blocks: s.blocks.map(b => b.id === id ? fn(b) : b) })); markEdited(id) },
+    patch: (id, fn) => {
+      const before = state.blocks.find(b => b.id === id)
+      setState(s => ({ ...s, blocks: exclusive(s.blocks.map(b => b.id === id ? fn(b) : b), id) })); markEdited(id)
+      const after = before && fn(before), r = after && !before!.enabled && after.enabled && RIVAL[after.type]
+      if (r && state.blocks.some(b => b.type === r && b.enabled)) say(`${BLOCK_META[r].label} nascosto: mostrano gli stessi contatti`)
+    },
     remove: id => {
       const b = state.blocks.find(x => x.id === id)!; snapshot(); haptic(14)
       setState(s => ({ ...s, blocks: s.blocks.filter(x => x.id !== id) })); setOpenId(null)
@@ -211,7 +216,7 @@ function Studio() {
   }
   const addBlock = (t: BlockType) => {
     const b = newBlock(t); haptic(12)
-    setState(s => ({ ...s, blocks: t === 'header' ? [b, ...s.blocks] : [...s.blocks, b] }))
+    setState(s => ({ ...s, blocks: exclusive(t === 'header' ? [b, ...s.blocks] : [...s.blocks, b], b.id) }))
     setSheet(null); setTab('blocks'); setOpenId(b.id); markEdited(b.id); say(`${BLOCK_META[t].label} aggiunto`)
   }
   const applyPreset = (i: number) => {

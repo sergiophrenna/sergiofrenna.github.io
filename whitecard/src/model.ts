@@ -87,7 +87,7 @@ const emptyProfile = (): Profile => ({
 export const PRESETS: { id: string; label: string; desc: string; make: () => CardState }[] = [
   {
     id: 'classico', label: 'Classico', desc: 'Onda colorata, azioni rapide e social',
-    make: () => ({ v: 2, slug: '', blocks: blocks('header', 'actions', 'save', 'contacts', 'social'),
+    make: () => ({ v: 2, slug: '', blocks: blocks('header', 'actions', 'save', 'social'),
       theme: { color: COMPANY.color, dark: false, buttons: 'soft', header: 'wave', cover: brandCover() }, profile: emptyProfile() }),
   },
   {
@@ -170,6 +170,13 @@ export function buildVCard(s: CardState, compact = false): string {
 }
 
 /** Migrate the v1 (palette-based) state saved by the first prototype. */
+/** Azioni rapide e Dettagli contatto mostrano gli stessi dati: ne resta attivo uno solo. */
+export const RIVAL: Partial<Record<BlockType, BlockType>> = { actions: 'contacts', contacts: 'actions' }
+export function exclusive(blocks: Block[], keepId: string): Block[] {
+  const k = blocks.find(b => b.id === keepId), r = k && k.enabled ? RIVAL[k.type] : undefined
+  return r ? blocks.map(b => b.type === r && b.enabled ? { ...b, enabled: false } : b) : blocks
+}
+
 export function migrate(raw: unknown): CardState | null {
   const r = raw as Partial<CardState> | null
   if (r && r.v === 2 && r.profile && Array.isArray(r.blocks)) {
@@ -178,6 +185,8 @@ export function migrate(raw: unknown): CardState | null {
     if (s.profile.company === COMPANY.name && !s.profile.avatar) s.profile = { ...s.profile, avatar: COMPANY.logo }
     if (s.profile.company === COMPANY.name && s.theme.color === '#2563eb' && s.theme.header === 'wave' && !s.theme.cover)
       s.theme = { ...s.theme, color: COMPANY.color, cover: brandCover() }
+    const a = s.blocks.find(b => b.type === 'actions' && b.enabled)
+    if (a) s.blocks = exclusive(s.blocks, a.id)
     return s
   }
   return null
