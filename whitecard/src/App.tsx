@@ -41,6 +41,14 @@ async function copyText(t: string) {
   }
 }
 
+/** Messaggio d'errore leggibile (codice e testo di Supabase), per capire subito cosa non va. */
+const errText = (e: unknown) => {
+  const x = e as { message?: string; code?: string }
+  const m = x?.message || String(e)
+  if (/fetch|network/i.test(m)) return 'connessione assente'
+  return (x?.code ? `${x.code} ` : '') + m.slice(0, 120)
+}
+
 type Tab = 'profile' | 'blocks' | 'style'
 
 const handleOf = (u: User) => (u.email.split('@')[0] || 'me').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'me'
@@ -108,7 +116,7 @@ function Studio() {
           try { localStorage.removeItem(PENDING_FRIEND) } catch { /* noop */ }
           backend.addFriend(pending).then(ok => say(ok ? 'Nuovo amico aggiunto: lo trovi in Account → Amici' : 'Amicizia non aggiunta')).catch(() => say('Amicizia non aggiunta'))
         }
-      } catch { setSync('error') }
+      } catch (e) { setSync('error'); setSyncErr(errText(e)) }
       remoteReady.current = true
     }
     backend.getUser().then(u => { setAuthReady(true); hydrate(u) }).catch(() => setAuthReady(true))
@@ -118,15 +126,25 @@ function Studio() {
     return () => { alive = false; off(); window.removeEventListener('online', on); window.removeEventListener('offline', offl) }
   }, [])
 
+  const [syncErr, setSyncErr] = useState('')
+  const saveNow = async (manual: boolean) => {
+    if (!user) { say('Salvato su questo dispositivo'); return }
+    setSync('syncing')
+    try { await backend.saveCard(state, published); setSync('synced'); setSyncErr(''); if (manual) say('Salvato nel cloud') }
+    catch (e) {
+      setSync('error'); setSyncErr(errText(e))
+      if (e instanceof SlugTakenError) say(`L’indirizzo “${state.slug}” è già usato: cambialo in Stile`)
+      else if (manual) say(`Salvataggio non riuscito: ${errText(e)}`)
+    }
+  }
   useEffect(() => {
     if (!user || !remoteReady.current) return
     if (!online) { setSync('offline'); return }
     setSync('syncing')
     const t = window.setTimeout(() => {
-      backend.saveCard(state, published).then(() => setSync('synced')).catch(e => {
-        setSync('error')
-        if (e instanceof SlugTakenError) say(`L’indirizzo “${state.slug}” è già usato: cambialo in Stile`)
-      })
+      // indirizzo non valido (vuoto, troppo corto…): ne genero uno, il salvataggio riparte da solo
+      if (!/^[a-z0-9-]{2,24}$/.test(state.slug)) { setState(s => ({ ...s, slug: slugFor(user) })); return }
+      saveNow(false)
     }, 900)
     return () => clearTimeout(t)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -226,15 +244,22 @@ function Studio() {
       ? <BlocksPanel state={state} api={api} openId={openId} setOpenId={setOpenId} onReorder={blocks => setState(s => ({ ...s, blocks }))} onAddOpen={() => setSheet('add')} onDragDone={() => say('Ordine aggiornato')} />
       : <StylePanel state={state} setTheme={t => setState(s => ({ ...s, theme: { ...s.theme, ...t } }))} setSlug={slug => setState(s => ({ ...s, slug }))} />
 
+  const saveBtn = (cls: string) => (
+    <button onClick={() => saveNow(true)} disabled={sync === 'syncing'}
+      className={`flex items-center gap-1.5 px-3.5 text-sm font-semibold text-white disabled:opacity-60 ${cls}`} style={{ background: 'var(--accent)' }}>
+      {sync === 'syncing' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}Salva
+    </button>
+  )
   return (
     <div className={`min-h-[100dvh] font-sans text-slate-800 antialiased transition-colors duration-300 ${pageBg}`} style={{ '--accent': state.theme.color } as CSSProperties}>
       {/* Desktop toolbar (from the original eCard Studio header) */}
       <header className="sticky top-0 z-30 hidden border-b border-slate-200/80 bg-white/80 px-4 py-3 backdrop-blur-md lg:block">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
-          <Logo saved={saved} sync={sync} />
+          <Logo saved={saved} sync={sync} err={syncErr} />
           <div className="flex items-center gap-2">
             <button onClick={() => setSheet('presets')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-100 px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-200"><Sparkles className="size-4" />Stili</button>
-            <button onClick={() => setSheet('share')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-sm font-semibold text-white hover:bg-slate-800"><Share2 className="size-4" />Condividi & esporta</button>
+            {saveBtn('h-10 rounded-xl')}
+            <button onClick={() => setSheet('share')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-sm font-semibold text-white hover:bg-slate-800"><Share2 className="size-4" />Condividi</button>
             {accountBtn('size-10 bg-white')}
           </div>
         </div>
@@ -248,8 +273,8 @@ function Studio() {
 
         <aside className={`w-full bg-slate-100 pb-36 lg:block lg:w-[480px] lg:rounded-[2rem] lg:border lg:border-slate-200/80 lg:bg-white lg:p-6 lg:pb-6 lg:shadow-xl ${mode === 'edit' ? 'block' : 'hidden'}`}>
           <div className="flex items-center justify-between px-5 pb-1 pt-6 lg:hidden">
-            <Logo saved={saved} sync={sync} />
-            <button onClick={() => setSheet('presets')} className="flex h-11 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-slate-800 ring-1 ring-slate-200"><Sparkles className="size-4" style={{ color: 'var(--accent)' }} />Stili</button>
+            <Logo saved={saved} sync={sync} err={syncErr} />
+            <div className="flex items-center gap-2">{saveBtn('h-11 rounded-full')}<button onClick={() => setSheet('presets')} aria-label="Stili" className="grid size-11 place-items-center rounded-full bg-white text-slate-800 ring-1 ring-slate-200"><Sparkles className="size-4" style={{ color: 'var(--accent)' }} /></button></div>
             {accountBtn('ml-2 size-11 bg-white')}
           </div>
           <div className="hidden pb-4 lg:block">
@@ -300,7 +325,7 @@ function Studio() {
   )
 }
 
-function Logo({ saved, sync }: { saved: 'idle' | 'saving' | 'saved'; sync: Sync }) {
+function Logo({ saved, sync, err }: { saved: 'idle' | 'saving' | 'saved'; sync: Sync; err?: string }) {
   return (
     <div className="flex items-center gap-2.5">
       <div className="grid size-8 place-items-center rounded-xl text-white shadow-sm" style={{ background: 'var(--accent)' }}><Contact className="size-4" /></div>
@@ -309,7 +334,7 @@ function Logo({ saved, sync }: { saved: 'idle' | 'saving' | 'saved'; sync: Sync 
         <p className="mt-0.5 h-4 text-[11px] text-slate-500">
           <AnimatePresence mode="wait" initial={false}>
             <motion.span key={saved + sync} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="inline-flex items-center gap-1">
-              {sync === 'syncing' ? 'Sincronizzazione…' : sync === 'synced' ? <><Check className="size-3 text-emerald-600" />Salvato nel cloud</> : sync === 'offline' ? 'Offline · si sincronizza dopo' : sync === 'error' ? 'Sincronizzazione non riuscita'
+              {sync === 'syncing' ? 'Sincronizzazione…' : sync === 'synced' ? <><Check className="size-3 text-emerald-600" />Salvato nel cloud</> : sync === 'offline' ? 'Offline · si sincronizza dopo' : sync === 'error' ? <span title={err} className="text-rose-600">Non salvato nel cloud{err ? ` · ${err}` : ''}</span>
                 : saved === 'idle' ? 'Biglietto digitale • Zero abbonamenti' : saved === 'saving' ? 'Salvataggio…' : <><Check className="size-3 text-emerald-600" />Salvato su questo dispositivo</>}
             </motion.span>
           </AnimatePresence>
