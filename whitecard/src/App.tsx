@@ -1,0 +1,335 @@
+import { AnimatePresence, motion } from 'framer-motion'
+import { Check, Copy, Download, Eye, FileCode2, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { CardView, QrSvg, initials } from './CardView'
+import { BlocksPanel, Library, ProfilePanel, StylePanel, type Api } from './Editor'
+import {
+  BLOCK_META, PRESETS, activeFields, buildVCard, cardUrl, fullName, migrate, newBlock, normalizeUrl,
+  type BlockType, type CardState, type Profile,
+} from './model'
+import { Segmented, Sheet, Toast, haptic } from './ui'
+
+/* Product name lives here only — swap after trademark clearance. */
+const BRAND = 'whitecard'
+const KEY = 'whitecard.card.v2'
+
+const load = (): CardState => {
+  try { const s = migrate(JSON.parse(localStorage.getItem(KEY) || 'null')); if (s) return s } catch { /* ignore */ }
+  return PRESETS[0].make()
+}
+const safeName = (p: Profile) => `${p.firstName}_${p.lastName}`.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'contatto'
+
+function tryDownload(content: string, type: string, filename: string) {
+  try {
+    const url = URL.createObjectURL(new Blob([content], { type }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: filename })
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000)
+  } catch { /* sandboxed preview */ }
+}
+async function copyText(t: string) {
+  try { await navigator.clipboard.writeText(t); return true } catch {
+    const ta = Object.assign(document.createElement('textarea'), { value: t }); ta.style.cssText = 'position:fixed;opacity:0'
+    document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy') } catch { /* noop */ } ta.remove(); return ok
+  }
+}
+
+/** Standalone, editor-free page — like the original "Esporta HTML singolo". */
+function exportHtml(s: CardState) {
+  const css = Array.from(document.querySelectorAll('style')).map(x => x.textContent).join('\n')
+  const card = renderToStaticMarkup(<CardView state={s} exportMode />)
+  const name = fullName(s.profile).replace(/</g, '&lt;')
+  return `<!DOCTYPE html>
+<html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${name} — Biglietto da Visita Digitale</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+<style>${css}</style></head>
+<body class="${s.theme.dark ? 'bg-slate-950' : 'bg-slate-100'} font-sans antialiased">
+<main class="mx-auto flex min-h-screen max-w-[420px] flex-col justify-center px-4 py-8">${card}</main>
+</body></html>`
+}
+
+type Tab = 'profile' | 'blocks' | 'style'
+
+export default function App() {
+  const [state, setState] = useState<CardState>(load)
+  const [mode, setMode] = useState<'preview' | 'edit'>('preview')
+  const [tab, setTab] = useState<Tab>('blocks')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<null | 'add' | 'share' | 'presets'>(null)
+  const [toast, setToast] = useState<{ id: number; msg: string; undo?: boolean } | null>(null)
+  const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [highlight, setHighlight] = useState<{ id: string; n: number } | null>(null)
+  const undoRef = useRef<CardState | null>(null)
+  const lastEdit = useRef({ id: '', t: 0 })
+  const toastTimer = useRef(0)
+  const firstRun = useRef(true)
+
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return }
+    setSaved('saving')
+    const t = window.setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(state)) } catch { /* quota */ } setSaved('saved') }, 350)
+    return () => clearTimeout(t)
+  }, [state])
+  useEffect(() => { if (saved === 'saved') { const t = setTimeout(() => setSaved('idle'), 1600); return () => clearTimeout(t) } }, [saved])
+
+  const say = useCallback((msg: string, undo = false) => {
+    clearTimeout(toastTimer.current); setToast({ id: Date.now(), msg, undo })
+    toastTimer.current = window.setTimeout(() => setToast(null), undo ? 5000 : 2400)
+  }, [])
+  const snapshot = () => { undoRef.current = state }
+  const undo = () => { if (undoRef.current) { setState(undoRef.current); undoRef.current = null; setToast(null); haptic(10) } }
+
+  /* Flash the touched block in the preview once per editing burst (not every keystroke). */
+  const markEdited = (id: string) => {
+    const now = Date.now()
+    if (lastEdit.current.id !== id || now - lastEdit.current.t > 1500) setHighlight(h => ({ id, n: (h?.n ?? 0) + 1 }))
+    lastEdit.current = { id, t: now }
+  }
+  const setProfile = (patch: Partial<Profile>) => {
+    setState(s => ({ ...s, profile: { ...s.profile, ...patch } }))
+    const identity = Object.keys(patch).some(k => ['avatar', 'firstName', 'lastName', 'role', 'company', 'bio'].includes(k))
+    const target = identity ? state.blocks.find(b => b.type === 'header' && b.enabled)
+      : state.blocks.find(b => b.enabled && (b.type === 'contacts' || b.type === 'actions'))
+    if (target) markEdited(target.id)
+  }
+
+  const onPhoto = (file?: File) => {
+    if (!file) return
+    const img = new Image(), url = URL.createObjectURL(file)
+    img.onload = () => {
+      const S = 240, c = document.createElement('canvas'); c.width = c.height = S
+      const k = Math.max(S / img.width, S / img.height), w = img.width * k, h = img.height * k
+      c.getContext('2d')!.drawImage(img, (S - w) / 2, (S - h) / 2, w, h)
+      setProfile({ avatar: c.toDataURL('image/jpeg', 0.82) }); URL.revokeObjectURL(url); say('Foto profilo aggiornata')
+    }
+    img.src = url
+  }
+
+  const api: Api = {
+    patch: (id, fn) => { setState(s => ({ ...s, blocks: s.blocks.map(b => b.id === id ? fn(b) : b) })); markEdited(id) },
+    remove: id => {
+      const b = state.blocks.find(x => x.id === id)!; snapshot(); haptic(14)
+      setState(s => ({ ...s, blocks: s.blocks.filter(x => x.id !== id) })); setOpenId(null)
+      say(`${BLOCK_META[b.type].label} rimosso`, true)
+    },
+    move: (id, dir) => {
+      haptic(); setState(s => {
+        const i = s.blocks.findIndex(b => b.id === id), j = i + dir
+        if (j < 0 || j >= s.blocks.length) return s
+        const a = [...s.blocks];[a[i], a[j]] = [a[j], a[i]]; return { ...s, blocks: a }
+      }); markEdited(id)
+    },
+  }
+  const addBlock = (t: BlockType) => {
+    const b = newBlock(t); haptic(12)
+    setState(s => ({ ...s, blocks: t === 'header' ? [b, ...s.blocks] : [...s.blocks, b] }))
+    setSheet(null); setTab('blocks'); setOpenId(b.id); markEdited(b.id); say(`${BLOCK_META[t].label} aggiunto`)
+  }
+  const applyPreset = (i: number) => {
+    snapshot(); setState(PRESETS[i].make()); setSheet(null); setOpenId(null); haptic(14)
+    say(`Preset “${PRESETS[i].label.split(' · ')[0]}” caricato`, true)
+  }
+  const downloadVcf = () => { tryDownload(buildVCard(state), 'text/vcard;charset=utf-8', `${safeName(state.profile)}.vcf`); haptic(18); say('File contatto (.vcf) scaricato') }
+  const doExport = () => { tryDownload(exportHtml(state), 'text/html;charset=utf-8', `${safeName(state.profile).toLowerCase()}.html`); say('Pagina HTML standalone esportata') }
+  const copyExport = async () => say(await copyText(exportHtml(state)) ? 'HTML copiato negli appunti' : 'Copia non riuscita')
+
+  const actProps = { onSave: downloadVcf, onShare: () => setSheet('share'), onAct: (m: string) => say(`Anteprima · apertura ${m}`) }
+  const enabled = state.blocks.filter(b => b.enabled).length
+  const pageBg = state.theme.dark ? 'bg-slate-950' : 'bg-slate-100'
+
+  const panel = tab === 'profile'
+    ? <ProfilePanel p={state.profile} set={setProfile} onPhoto={onPhoto} />
+    : tab === 'blocks'
+      ? <BlocksPanel state={state} api={api} openId={openId} setOpenId={setOpenId} onReorder={blocks => setState(s => ({ ...s, blocks }))} onAddOpen={() => setSheet('add')} onDragDone={() => say('Ordine aggiornato')} />
+      : <StylePanel state={state} setTheme={t => setState(s => ({ ...s, theme: { ...s.theme, ...t } }))} setSlug={slug => setState(s => ({ ...s, slug }))} />
+
+  return (
+    <div className={`min-h-[100dvh] font-sans text-slate-800 antialiased transition-colors duration-300 ${pageBg}`} style={{ '--accent': state.theme.color } as CSSProperties}>
+      {/* Desktop toolbar (from the original eCard Studio header) */}
+      <header className="sticky top-0 z-30 hidden border-b border-slate-200/80 bg-white/80 px-4 py-3 backdrop-blur-md lg:block">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+          <Logo saved={saved} />
+          <div className="flex items-center gap-2">
+            <button onClick={() => setSheet('presets')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-100 px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-200"><Sparkles className="size-4" />Preset</button>
+            <button onClick={() => setSheet('share')} className="flex h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-sm font-semibold text-white hover:bg-slate-800"><Share2 className="size-4" />Condividi & esporta</button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-6xl flex-col items-start justify-center gap-8 lg:flex-row lg:px-4 lg:py-10">
+        <section className={`w-full px-4 pb-36 pt-6 lg:sticky lg:top-24 lg:block lg:max-w-[420px] lg:px-0 lg:pb-0 lg:pt-0 ${mode === 'preview' ? 'block' : 'hidden'}`}>
+          <CardView state={state} highlight={highlight} {...actProps} />
+        </section>
+
+        <aside className={`w-full bg-slate-100 pb-36 lg:block lg:w-[480px] lg:rounded-[2rem] lg:border lg:border-slate-200/80 lg:bg-white lg:p-6 lg:pb-6 lg:shadow-xl ${mode === 'edit' ? 'block' : 'hidden'}`}>
+          <div className="flex items-center justify-between px-5 pb-1 pt-6 lg:hidden">
+            <Logo saved={saved} />
+            <button onClick={() => setSheet('presets')} className="flex h-11 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-slate-800 ring-1 ring-slate-200"><Sparkles className="size-4" style={{ color: 'var(--accent)' }} />Preset</button>
+          </div>
+          <div className="hidden pb-4 lg:block">
+            <h3 className="font-display text-lg font-bold text-slate-900">Personalizza il tuo biglietto</h3>
+            <p className="mt-0.5 text-xs text-slate-500">Le modifiche si aggiornano in tempo reale nell’anteprima.</p>
+          </div>
+          <div className="lg:hidden"><LivePeek state={state} highlight={highlight} enabled={enabled} onOpen={() => setMode('preview')} /></div>
+          <div className="sticky top-0 z-20 bg-slate-100/90 px-4 pb-3 pt-2 backdrop-blur lg:static lg:bg-transparent lg:px-0 lg:pt-0">
+            <Segmented id="tab" value={tab} onChange={setTab} options={[
+              { v: 'profile', label: <><UserRound className="size-4" />Profilo</> },
+              { v: 'blocks', label: <><Layers className="size-4" />Blocchi</> },
+              { v: 'style', label: <><Paintbrush className="size-4" />Stile</> },
+            ]} />
+          </div>
+          <div className="px-4 lg:px-0">{panel}</div>
+        </aside>
+      </main>
+
+      {/* Mobile thumb-zone dock */}
+      <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 bg-gradient-to-t from-slate-950/25 to-transparent px-4 pb-6 pt-8 lg:hidden">
+        <motion.button whileTap={{ scale: 0.92 }} onClick={() => { haptic(); setSheet('share') }} aria-label="Condividi"
+          className="grid size-14 shrink-0 place-items-center rounded-full text-white shadow-lg" style={{ background: 'var(--accent)' }}><Share2 className="size-5" /></motion.button>
+        <div className="flex-1 rounded-full bg-slate-900 p-1 shadow-xl shadow-slate-900/30">
+          <Segmented id="mode" dark value={mode} onChange={m => { setMode(m); setOpenId(null); window.scrollTo({ top: 0 }) }}
+            options={[{ v: 'preview', label: <><Eye className="size-4" />Anteprima</> }, { v: 'edit', label: <><Paintbrush className="size-4" />Personalizza</> }]} />
+        </div>
+      </div>
+
+      <Toast toast={toast} onUndo={undo} />
+      <Sheet open={sheet === 'add'} onClose={() => setSheet(null)} title="Libreria blocchi"><Library state={state} onAdd={addBlock} /></Sheet>
+      <Sheet open={sheet === 'presets'} onClose={() => setSheet(null)} title="Preset di esempio">
+        <PresetList onPick={applyPreset} onReset={() => { snapshot(); try { localStorage.removeItem(KEY) } catch { /* noop */ } setState(PRESETS[0].make()); setSheet(null); say('Dati salvati cancellati', true) }} />
+      </Sheet>
+      <Sheet open={sheet === 'share'} onClose={() => setSheet(null)} title={fullName(state.profile)}>
+        <SharePanel state={state} setState={setState} onDownload={downloadVcf} onExport={doExport} onCopyExport={copyExport} say={say} />
+      </Sheet>
+    </div>
+  )
+}
+
+function Logo({ saved }: { saved: 'idle' | 'saving' | 'saved' }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <div className="grid size-8 place-items-center rounded-xl text-white shadow-sm" style={{ background: 'var(--accent)' }}><Contact className="size-4" /></div>
+      <div>
+        <h1 className="font-display text-base font-bold leading-none tracking-tight text-slate-900">{BRAND}</h1>
+        <p className="mt-0.5 h-4 text-[11px] text-slate-500">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span key={saved} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="inline-flex items-center gap-1">
+              {saved === 'idle' ? 'Biglietto digitale • Zero abbonamenti' : saved === 'saving' ? 'Salvataggio…' : <><Check className="size-3 text-emerald-600" />Salvato su questo dispositivo</>}
+            </motion.span>
+          </AnimatePresence>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function LivePeek({ state, highlight, onOpen, enabled }: { state: CardState; highlight: { id: string; n: number } | null; onOpen: () => void; enabled: number }) {
+  const S = 0.42, H = 190
+  const inner = useRef<HTMLDivElement>(null)
+  const [y, setY] = useState(0)
+  useLayoutEffect(() => {
+    if (!highlight || !inner.current) return
+    const el = inner.current.querySelector<HTMLElement>(`[data-bid="${highlight.id}"]`)
+    if (!el) return
+    const box = inner.current.getBoundingClientRect()
+    const top = el.getBoundingClientRect().top - box.top
+    setY(-Math.min(Math.max(0, box.height - H), Math.max(0, top - 20)))
+  }, [highlight, state.blocks])
+  return (
+    <div className="mx-4 mb-2 mt-3 flex gap-4 rounded-[1.6rem] bg-white p-3 ring-1 ring-slate-200/80">
+      <button onClick={onOpen} aria-label="Apri anteprima completa" className={`relative shrink-0 overflow-hidden rounded-2xl ring-1 ring-slate-200 ${state.theme.dark ? 'bg-slate-950' : 'bg-slate-100'}`} style={{ width: 390 * S, height: H }}>
+        <motion.div animate={{ y }} transition={{ type: 'spring', stiffness: 260, damping: 32 }} className="pointer-events-none absolute left-0 top-0">
+          <div ref={inner} inert className="p-4" style={{ width: 390, transform: `scale(${S})`, transformOrigin: '0 0' }}>
+            <CardView state={state} highlight={highlight} />
+          </div>
+        </motion.div>
+      </button>
+      <div className="flex min-w-0 flex-col justify-between py-1">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Anteprima live</p>
+          <p className="mt-1.5 text-sm leading-snug text-slate-700">Il blocco che modifichi si illumina qui.</p>
+        </div>
+        <div className="space-y-0.5 text-[13px] text-slate-500">
+          <p><b className="tabular-nums text-slate-900">{enabled}</b> blocchi visibili</p>
+          <p className="truncate">{cardUrl(state).replace('https://', '')}</p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PresetList({ onPick, onReset }: { onPick: (i: number) => void; onReset: () => void }) {
+  return (
+    <div className="space-y-2">
+      {PRESETS.map((pr, i) => {
+        const s = pr.make()
+        return (
+          <motion.button key={pr.id} whileTap={{ scale: 0.98 }} onClick={() => onPick(i)} className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200">
+            <span className="grid size-14 shrink-0 place-items-center rounded-2xl font-display text-lg font-bold text-white" style={{ background: s.theme.color }}>{initials(s.profile.firstName, s.profile.lastName)}</span>
+            <span className="flex-1">
+              <span className="block text-[15px] font-semibold">{pr.label}</span>
+              <span className="block text-[13px] text-slate-500">{pr.desc}{s.theme.dark ? ' · scuro' : ''}</span>
+            </span>
+          </motion.button>
+        )
+      })}
+      <button onClick={onReset} className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-medium text-slate-600 active:bg-slate-100"><RotateCcw className="size-4" />Cancella dati salvati</button>
+      <p className="px-1 text-xs text-slate-500">Un preset sostituisce la card attuale: puoi annullare dal messaggio in basso.</p>
+    </div>
+  )
+}
+
+function SharePanel({ state, setState, onDownload, onExport, onCopyExport, say }: {
+  state: CardState; setState: (fn: (s: CardState) => CardState) => void
+  onDownload: () => void; onExport: () => void; onCopyExport: () => void; say: (m: string) => void
+}) {
+  const qrBlock = state.blocks.find(b => b.type === 'qr')
+  const [mode, setMode] = useState<'vcard' | 'url'>(qrBlock?.type === 'qr' ? qrBlock.data.mode : 'vcard')
+  const [raw, setRaw] = useState(false)
+  const p = state.profile, f = activeFields(state)
+  const payload = mode === 'vcard' ? buildVCard(state, true) : (normalizeUrl(p.website) || cardUrl(state))
+  const vcf = buildVCard(state)
+  const rows = ([
+    ['Nome', fullName(p)], ['Ruolo', f.role ? p.role : ''], ['Azienda', f.company ? p.company : ''],
+    ['Telefono', f.phone ? p.phone : ''], ['Email', f.email ? p.email : ''], ['Sito', f.website ? p.website : ''],
+    ['Sede', f.address ? p.address : ''], ['WhatsApp', f.whatsapp ? p.whatsapp : ''], ['Telegram', f.telegram ? '@' + p.telegram : ''],
+    ['Social', state.blocks.some(b => b.enabled && b.type === 'social' && b.data.items.some(i => i.url)) ? 'profili e link attivi' : ''],
+    ['Foto', f.photo ? 'inclusa' : ''],
+  ] as [string, string][]).filter(([, v]) => v)
+  const copyContacts = async () => {
+    const t = [fullName(p), [f.role && p.role, f.company && p.company].filter(Boolean).join(' - '), f.phone && `Tel: ${p.phone}`, f.email && `Email: ${p.email}`, f.website && `Web: ${p.website}`].filter(Boolean).join('\n')
+    say(await copyText(t) ? 'Recapiti copiati negli appunti' : 'Impossibile copiare automaticamente'); haptic()
+  }
+  return (
+    <div className="text-center">
+      <p className="-mt-1 text-left text-xs text-slate-500">Inquadra con la fotocamera per {mode === 'vcard' ? 'salvare il contatto' : 'aprire la pagina'}</p>
+      <div className="mt-4">
+        <Segmented id="share-qr" value={mode} onChange={v => { setMode(v); if (qrBlock) setState(s => ({ ...s, blocks: s.blocks.map(b => b.type === 'qr' ? { ...b, data: { mode: v } } : b) })) }}
+          options={[{ v: 'vcard', label: 'Contatto (offline)' }, { v: 'url', label: 'Link pagina' }]} />
+      </div>
+      <motion.div key={mode} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
+        className="mx-auto my-5 inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-inner">
+        <QrSvg text={payload} className="size-[200px]" />
+      </motion.div>
+      <p className="mb-4 px-2 text-[11px] text-slate-500">{mode === 'vcard' ? 'Questo QR contiene direttamente la vCard: funziona anche senza connessione internet.' : `Rimanda a ${payload.replace(/^https?:\/\//, '')}`}</p>
+      <div className="flex gap-2">
+        <button onClick={copyContacts} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-sm font-semibold text-slate-800 active:bg-slate-200"><Copy className="size-4" />Copia recapiti</button>
+        <button onClick={onDownload} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-white" style={{ background: 'var(--accent)' }}><Download className="size-4" />Scarica .vcf</button>
+      </div>
+
+      <h3 className="mb-2 mt-6 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Nel file .vcf · solo campi visibili</h3>
+      <dl className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white text-left ring-1 ring-slate-200">
+        {rows.map(([k, v]) => <div key={k} className="grid grid-cols-[5.5rem_1fr] gap-2 px-3.5 py-2.5 text-[13px]"><dt className="text-slate-500">{k}</dt><dd className="break-words text-slate-900">{v}</dd></div>)}
+      </dl>
+      <button onClick={() => setRaw(r => !r)} className="mt-1 h-11 text-sm font-medium text-slate-600">{raw ? 'Nascondi' : 'Mostra'} sorgente vCard</button>
+      {raw && <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-slate-900 p-3 text-left text-[11px] leading-relaxed text-slate-100">{vcf.replace(/(PHOTO[^:]*:).*/, '$1… (immagine)')}</pre>}
+
+      <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
+        <button onClick={onExport} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-sm font-semibold text-white active:bg-emerald-700"><Download className="size-4" />Esporta HTML singolo (pronto per hosting)</button>
+        <button onClick={onCopyExport} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-slate-600 active:bg-slate-100"><FileCode2 className="size-4" />Copia l’HTML negli appunti</button>
+        <p className="text-[11px] leading-normal text-slate-500">Pagina autonoma senza editor, da caricare su GitHub Pages, Netlify o sul tuo sito. Se il download è bloccato dall’anteprima, usa “Copia l’HTML”.</p>
+      </div>
+    </div>
+  )
+}
