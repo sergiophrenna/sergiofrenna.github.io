@@ -1,3 +1,4 @@
+import { MULCIBER_LOGO, MULCIBER_WORDMARK } from './logo'
 /* Data model — derived from the "eCard Studio" Blinq-style base (now: whitecard) (flat profile + theme color),
    extended with modular, reorderable display blocks. */
 
@@ -28,12 +29,15 @@ export type Block =
 
 export type ButtonStyle = 'soft' | 'pill' | 'sharp'
 export type HeaderLayout = 'wave' | 'centered' | 'left'
-export interface Theme { color: string; dark: boolean; buttons: ButtonStyle; header: HeaderLayout }
+/** Copertina dell'intestazione a onda: colore fisso e logotipo aziendale al centro. Assente = colore principale. */
+export interface Cover { color: string; logo: boolean }
+export interface Theme { color: string; dark: boolean; buttons: ButtonStyle; header: HeaderLayout; cover?: Cover }
 export interface CardState { v: 2; slug: string; profile: Profile; blocks: Block[]; theme: Theme }
 
 export const uid = () => Math.random().toString(36).slice(2, 9)
 
 export const SWATCHES: { hex: string; name: string }[] = [
+  { hex: '#D1322D', name: 'Rosso Mulciber' },
   { hex: '#2563eb', name: 'Blu istituzionale' }, { hex: '#0f766e', name: 'Verde ottanio' },
   { hex: '#7c3aed', name: 'Viola creativo' }, { hex: '#be123c', name: 'Bordeaux' },
   { hex: '#d97706', name: 'Ambra' }, { hex: '#1e293b', name: 'Ardesia' },
@@ -71,10 +75,11 @@ export function newBlock(type: BlockType): Block {
 const blocks = (...types: BlockType[]) => types.map(newBlock)
 
 /* ---------- Azienda ---------- */
-export const COMPANY = { name: 'Mulciber Press' }
+export const COMPANY = { name: 'Mulciber Press', logo: MULCIBER_LOGO, wordmark: MULCIBER_WORDMARK, color: '#D1322D' }
+export const brandCover = (): Cover => ({ color: COMPANY.color, logo: true })
 
 const emptyProfile = (): Profile => ({
-  avatar: '', firstName: '', lastName: '', role: '', company: COMPANY.name, bio: '',
+  avatar: COMPANY.logo, firstName: '', lastName: '', role: '', company: COMPANY.name, bio: '',
   phone: '', email: '', website: '', address: '', whatsapp: '', telegram: '',
 })
 
@@ -83,7 +88,7 @@ export const PRESETS: { id: string; label: string; desc: string; make: () => Car
   {
     id: 'classico', label: 'Classico', desc: 'Onda colorata, azioni rapide e social',
     make: () => ({ v: 2, slug: '', blocks: blocks('header', 'actions', 'save', 'contacts', 'social'),
-      theme: { color: '#2563eb', dark: false, buttons: 'soft', header: 'wave' }, profile: emptyProfile() }),
+      theme: { color: COMPANY.color, dark: false, buttons: 'soft', header: 'wave', cover: brandCover() }, profile: emptyProfile() }),
   },
   {
     id: 'scuro', label: 'Scuro', desc: 'Tema scuro, progetti e QR',
@@ -167,6 +172,13 @@ export function buildVCard(s: CardState, compact = false): string {
 /** Migrate the v1 (palette-based) state saved by the first prototype. */
 export function migrate(raw: unknown): CardState | null {
   const r = raw as Partial<CardState> | null
-  if (r && r.v === 2 && r.profile && Array.isArray(r.blocks)) return r as CardState
+  if (r && r.v === 2 && r.profile && Array.isArray(r.blocks)) {
+    const s = r as CardState
+    // card Mulciber create prima di logo e copertina: applica i default aziendali una volta
+    if (s.profile.company === COMPANY.name && !s.profile.avatar) s.profile = { ...s.profile, avatar: COMPANY.logo }
+    if (s.profile.company === COMPANY.name && s.theme.color === '#2563eb' && s.theme.header === 'wave' && !s.theme.cover)
+      s.theme = { ...s.theme, color: COMPANY.color, cover: brandCover() }
+    return s
+  }
   return null
 }

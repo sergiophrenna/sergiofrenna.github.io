@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode } from 'react'
 import {
-  BLOCK_META, SWATCHES, uid, type Block, type BlockType, type ButtonStyle, type CardState,
+  BLOCK_META, COMPANY, SWATCHES, brandCover, uid, type Block, type BlockType, type ButtonStyle, type CardState,
   type HeaderLayout, type LinkKind, type Profile, publicBase,
 } from './model'
 import { Brand } from './CardView'
@@ -339,6 +339,34 @@ export function StylePanel({ state, setTheme, setSlug }: {
           </button>
         ))}
       </div>
+
+      {t.header === 'wave' && (() => {
+        const cv = t.cover, setCover = (x: Partial<NonNullable<typeof cv>>) => setTheme({ cover: { ...(cv || brandCover()), ...x } })
+        const followsAccent = !cv
+        return (<>
+          <H>Copertina</H>
+          <div className="space-y-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+            <div className="flex items-center gap-3">
+              <button title={`Rosso ${COMPANY.name}`} aria-label={`Copertina rosso ${COMPANY.name}`} aria-pressed={cv?.color === COMPANY.color} onClick={() => { haptic(); setCover({ color: COMPANY.color }) }}
+                className={`grid size-10 place-items-center rounded-full ring-offset-2 ${cv?.color === COMPANY.color ? 'ring-2 ring-slate-900' : ''}`} style={{ background: COMPANY.color }}>
+                {cv?.color === COMPANY.color && <Check className="size-4 text-white" strokeWidth={3} />}
+              </button>
+              <button title="Come il colore principale" aria-label="Copertina come il colore principale" aria-pressed={followsAccent} onClick={() => { haptic(); setTheme({ cover: undefined }) }}
+                className={`grid size-10 place-items-center rounded-full ring-offset-2 ${followsAccent ? 'ring-2 ring-slate-900' : ''}`} style={{ background: t.color }}>
+                {followsAccent && <Check className="size-4 text-white" strokeWidth={3} />}
+              </button>
+              <label title="Colore personalizzato" className={`relative grid size-10 cursor-pointer place-items-center overflow-hidden rounded-full border border-slate-300 ring-offset-2 ${cv && cv.color !== COMPANY.color ? 'ring-2 ring-slate-900' : ''}`} style={cv && cv.color !== COMPANY.color ? { background: cv.color } : undefined}>
+                <input type="color" value={cv?.color || t.color} onChange={e => setCover({ color: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" aria-label="Colore copertina personalizzato" />
+                <Pipette className={`size-4 ${cv && cv.color !== COMPANY.color ? 'text-white' : 'text-slate-600'}`} />
+              </label>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[15px] font-medium text-slate-800">Logotipo {COMPANY.name}</span>
+              <Toggle on={!!cv?.logo} onChange={v => setCover({ logo: v })} label={`Logotipo ${COMPANY.name}`} />
+            </div>
+          </div>
+        </>)
+      })()}
 
       <H>Indirizzo della card</H>
       <label className="flex h-12 items-center rounded-xl border border-slate-200 bg-white pl-3.5 text-[16px] focus-within:border-slate-900 focus-within:ring-4 focus-within:ring-slate-900/10">

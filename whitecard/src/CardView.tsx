@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import {
-  activeFields, buildVCard, cardUrl, cleanPhone, fullName, normalizeUrl,
+  COMPANY, activeFields, buildVCard, cardUrl, cleanPhone, fullName, normalizeUrl,
   type Block, type CardState, type LinkKind,
 } from './model'
 
@@ -95,6 +95,7 @@ export function CardView({ state, highlight, onSave, onShare, onAct, exportMode 
   const render = (b: Block, idx: number) => {
     switch (b.type) {
       case 'header': {
+        const cover = theme.cover
         const titles = (center: boolean) => (
           <div className={center ? 'text-center' : 'min-w-0'}>
             <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{name}</h2>
@@ -106,8 +107,10 @@ export function CardView({ state, highlight, onSave, onShare, onAct, exportMode 
         if (theme.header === 'wave') return (
           <Section key={k(b)} hl={hl(b)} className="-mx-6 rounded-none">
             <div className="relative">
-              <div className={`card-wave relative h-36 w-full overflow-hidden ${idx === 0 ? '' : 'rounded-t-[2rem]'}`} style={{ background: 'var(--accent)' }}>
-                <div className="absolute inset-0 opacity-15" style={{ backgroundImage: 'radial-gradient(circle at 20% 20%, white 1.5px, transparent 1.5px)', backgroundSize: '18px 18px' }} />
+              <div className={`card-wave relative w-full overflow-hidden ${cover?.logo ? 'h-44' : 'h-36'} ${idx === 0 ? '' : 'rounded-t-[2rem]'}`} style={{ background: cover?.color || 'var(--accent)' }}>
+                {cover?.logo
+                  ? <img src={COMPANY.wordmark} alt={COMPANY.name} className="absolute left-1/2 top-[38px] w-44 -translate-x-1/2 select-none" draggable={false} />
+                  : <div className="absolute inset-0 opacity-15" style={{ backgroundImage: 'radial-gradient(circle at 20% 20%, white 1.5px, transparent 1.5px)', backgroundSize: '18px 18px' }} />}
               </div>
               {!exportMode && (
                 <button onClick={onShare} title="Mostra QR Code" aria-label="Mostra QR Code"

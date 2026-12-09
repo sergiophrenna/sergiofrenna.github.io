@@ -64,7 +64,7 @@ function starterCard(u: User): CardState {
   const [first = '', ...rest] = (u.name || '').split(' ')
   const handle = handleOf(u)
   s.slug = slugFor(u)
-  s.profile = { avatar: u.avatar, firstName: first || handle, lastName: rest.join(' '), role: '', company: COMPANY.name, bio: '', phone: '', email: u.email, website: '', address: '', whatsapp: '', telegram: '' }
+  s.profile = { avatar: COMPANY.logo, firstName: first || handle, lastName: rest.join(' '), role: '', company: COMPANY.name, bio: '', phone: '', email: u.email, website: '', address: '', whatsapp: '', telegram: '' }
   for (const b of s.blocks) if (b.type === 'social') b.data.items = b.data.items.map(i => ({ ...i, url: '' }))
   return s
 }
