@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { BarChart3, CalendarDays, Check, Contact, HeartHandshake, Copy, ExternalLink, Globe, IdCard, Loader2, LogOut, Mail, Megaphone, Trash2, UserPlus, Users } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { authMessage, backend, type MemberInfo, type User } from './backend'
-import { EventsPanel, FriendsPanel, MembersPanel, StatsPanel } from './Members'
+import { EventsPanel, FriendsPanel, MembersPanel, ROLE_LABEL, StatsPanel } from './Members'
 import { CardView } from './CardView'
 import { cardUrl, fullName, type CardState } from './model'
 import { Field, Segmented, Toggle } from './ui'
@@ -101,7 +101,7 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
 }) {
   const [tab, setTab] = useState<'card' | 'events' | 'friends' | 'stats' | 'members'>('card')
   const [member, setMember] = useState<MemberInfo | null>(null)
-  useEffect(() => { if (user) backend.getMember(user).then(setMember).catch(() => setMember({ newsletter: false, isAdmin: false })) }, [user])
+  useEffect(() => { if (user) backend.getMember(user).then(setMember).catch(() => setMember({ newsletter: false, isAdmin: false, role: 'user' })) }, [user])
   const setNewsletter = async (v: boolean) => {
     setMember(m => m && { ...m, newsletter: v })
     try { await backend.setNewsletter(v); say(v ? 'Iscritto alla mailing list' : 'Disiscritto dalla mailing list') }
@@ -122,7 +122,7 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
     { v: 'friends', label: 'Amici', icon: <HeartHandshake className="size-4" /> },
     { v: 'stats', label: 'Statistiche', icon: <BarChart3 className="size-4" /> },
   ]
-  if (member?.isAdmin) tabs.push({ v: 'members', label: 'Iscritti', icon: <Users className="size-4" /> })
+  if (member?.isAdmin) tabs.push({ v: 'members', label: 'Team e iscritti', icon: <Users className="size-4" /> })
   return (
     <div className="space-y-3 text-left">
       <div role="tablist" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
@@ -144,6 +144,7 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold text-slate-900">{user.name || user.email}</span>
           <span className="block truncate text-xs text-slate-500">{user.provider === 'google' ? 'Account Google' : 'Email e password'} · {user.email}</span>
+          {member && member.role !== 'user' && <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${member.role === 'founder' ? 'bg-rose-50 text-rose-700' : 'bg-violet-50 text-violet-700'}`}>{ROLE_LABEL[member.role]}</span>}
         </span>
       </Row>
       <p className="px-1 text-xs text-slate-500">

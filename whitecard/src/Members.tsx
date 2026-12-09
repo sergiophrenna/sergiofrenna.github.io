@@ -2,7 +2,10 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { BookUser, CalendarPlus, Copy, Download, Eye, Loader2, Mail, MapPin, Phone, Plus, Search, Trash2, UserCheck, Users } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { backend, type Friend, type Member, type NewEvent, type Stats, type User, type WEvent } from './backend'
+import { backend, type Friend, type Member, type NewEvent, type Role, type Stats, type User, type WEvent } from './backend'
+
+export const ROLE_LABEL: Record<Role, string> = { founder: 'Socio fondatore', staff: 'Staff', user: 'Utente' }
+const ROLE_CLS: Record<Role, string> = { founder: 'bg-rose-50 text-rose-700', staff: 'bg-violet-50 text-violet-700', user: 'bg-slate-100 text-slate-600' }
 import { initials } from './CardView'
 import { buildIcs, downloadFile, googleCalendarUrl, whenLabel } from './calendar'
 import { cleanPhone, fullName } from './model'
@@ -143,18 +146,24 @@ export function MembersPanel({ user, say, copy }: { user: User; say: (m: string)
   const [error, setError] = useState(false)
   const [q, setQ] = useState('')
   const [onlyNews, setOnlyNews] = useState(false)
+  const [roleF, setRoleF] = useState<Role | 'all'>('all')
+  const [invite, setInvite] = useState('')
+  const reload = () => backend.listMembers().then(setRows)
+  const setRole = async (email: string, role: Role, label: string) => {
+    try { await backend.setRole(email, role); await reload(); say(label) } catch { say('Operazione non riuscita: aggiorna il database (aggiornamento-ruoli.sql)') }
+  }
   useEffect(() => { backend.listMembers().then(setRows).catch(() => { setError(true); setRows([]) }) }, [])
 
-  const list = useMemo(() => (rows ?? []).filter(r => (!onlyNews || r.newsletter) &&
-    `${r.email} ${r.name} ${r.card ? fullName(r.card.profile) + ' ' + r.card.profile.role + ' ' + r.card.profile.company : ''}`.toLowerCase().includes(q.trim().toLowerCase())), [rows, q, onlyNews])
+  const list = useMemo(() => (rows ?? []).filter(r => (!onlyNews || r.newsletter) && (roleF === 'all' || (r.role ?? 'user') === roleF) &&
+    `${r.email} ${r.name} ${r.card ? fullName(r.card.profile) + ' ' + r.card.profile.role + ' ' + r.card.profile.company : ''}`.toLowerCase().includes(q.trim().toLowerCase())), [rows, q, onlyNews, roleF])
   const subscribers = (rows ?? []).filter(r => r.newsletter)
 
   const exportCsv = () => {
-    const head = ['Nome', 'Email', 'Mailing list', 'Ruolo', 'Azienda', 'Telefono', 'Email card', 'Sito', 'Link card', 'Accesso', 'Registrato il']
+    const head = ['Nome', 'Email', 'Ruolo', 'Mailing list', 'Ruolo', 'Azienda', 'Telefono', 'Email card', 'Sito', 'Link card', 'Accesso', 'Registrato il']
     const base = location.origin + location.pathname + '?c='
     const lines = list.map(r => {
       const p = r.card?.profile
-      return [p ? fullName(p) : r.name, r.email, r.newsletter ? 'sì' : 'no', p?.role ?? '', p?.company ?? '', p?.phone ?? '', p?.email ?? '', p?.website ?? '',
+      return [p ? fullName(p) : r.name, r.email, ROLE_LABEL[r.role ?? 'user'], r.newsletter ? 'sì' : 'no', p?.role ?? '', p?.company ?? '', p?.phone ?? '', p?.email ?? '', p?.website ?? '',
         r.published && r.slug ? base + r.slug : '', r.provider === 'google' ? 'Google' : 'Email', r.created_at ? new Date(r.created_at).toLocaleDateString('it-IT') : '']
         .map(v => csvCell(String(v))).join(';')
     })
@@ -175,6 +184,18 @@ export function MembersPanel({ user, say, copy }: { user: User; say: (m: string)
           className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><Copy className="size-4" />Copia email iscritti</button>
         <button onClick={exportCsv} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><Download className="size-4" />Scarica CSV</button>
       </div>
+      <form onSubmit={e => { e.preventDefault(); const m = invite.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(m)) return say('Email non valida'); setInvite(''); setRole(m, 'staff', `${m} è staff (anche se si registra dopo)`) }}
+        className="flex gap-2">
+        <input value={invite} onChange={e => setInvite(e.target.value)} type="email" placeholder="Email dipendente da abilitare" className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-[16px] outline-none focus:border-slate-900" />
+        <button className="h-11 shrink-0 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white">Abilita staff</button>
+      </form>
+      <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        {(['all', 'founder', 'staff', 'user'] as const).map(v => (
+          <button key={v} onClick={() => setRoleF(v)} className={`h-9 shrink-0 rounded-full px-3 text-[13px] font-semibold ${roleF === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}`}>
+            {v === 'all' ? 'Tutti' : v === 'founder' ? 'Fondatori' : v === 'staff' ? 'Staff' : 'Utenti'} {(rows ?? []).filter(r => v === 'all' || (r.role ?? 'user') === v).length}
+          </button>
+        ))}
+      </div>
       <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:border-slate-900">
         <Search className="size-4 text-slate-400" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Cerca nome, email, ruolo…" className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
       </label>
@@ -187,11 +208,18 @@ export function MembersPanel({ user, say, copy }: { user: User; say: (m: string)
             <p className="truncate text-[15px] font-semibold text-slate-900">{name}</p>
             <p className="truncate text-xs text-slate-500">{r.email}{p?.role ? ` · ${p.role}` : ''}{p?.phone ? ` · ${p.phone}` : ''}</p>
             <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-medium">
+              <span className={`rounded-full px-2 py-0.5 ${ROLE_CLS[r.role ?? 'user']}`}>{ROLE_LABEL[r.role ?? 'user']}</span>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">{r.provider === 'google' ? 'Google' : 'Email'}</span>
               {r.newsletter && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">Mailing list</span>}
               {r.published && r.slug && <a href={`?c=${r.slug}`} target="_blank" rel="noopener" className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700">Card pubblica ↗</a>}
               {r.created_at && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">dal {new Date(r.created_at).toLocaleDateString('it-IT')}</span>}
             </div>
+            {r.role !== 'founder' && (
+              <button onClick={() => setRole(r.email, r.role === 'staff' ? 'user' : 'staff', r.role === 'staff' ? `${name} non è più staff` : `${name} ora è staff`)}
+                className="mt-2 h-9 w-full rounded-xl text-[13px] font-semibold text-slate-600 ring-1 ring-slate-200 active:bg-slate-50">
+                {r.role === 'staff' ? 'Rimuovi da staff' : 'Rendi staff'}
+              </button>
+            )}
             {assignTo === r.user_id
               ? <div className="mt-3"><EventForm submitLabel="Assegna" onCancel={() => setAssignTo(null)} onSubmit={async e => { await backend.assignEvent(r.user_id, e, user.name || user.email); setAssignTo(null); say(`Impegno assegnato a ${name}`) }} /></div>
               : <button onClick={() => setAssignTo(r.user_id)} className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><CalendarPlus className="size-4" />Assegna impegno</button>}
