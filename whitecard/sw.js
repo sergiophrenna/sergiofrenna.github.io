@@ -1,5 +1,5 @@
 /* whitecard service worker: app shell offline, network-first (bypassing the HTTP cache) so updates arrive on next open. Bump VERSION on each release. */
-const VERSION = 'whitecard-v17'
+const VERSION = 'whitecard-v18'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './config.js', './icon-180.png', './icon-192.png', './icon-512.png']
 
 self.addEventListener('install', e => {

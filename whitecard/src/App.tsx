@@ -346,7 +346,8 @@ function Studio() {
         <NewPasswordForm onDone={m => { setRecovery(false); say(m) }} />
       </Sheet>
       <Sheet open={sheet === 'share'} onClose={() => setSheet(null)} title={fullName(state.profile)}>
-        <SharePanel state={state} setState={setState} onDownload={downloadVcf} say={say} online={!!user && published} />
+        <SharePanel state={state} setState={setState} onDownload={downloadVcf} say={say} online={!!user && published}
+          onPublish={user ? () => { setPublished(true); say('Card pubblicata: il link è attivo') } : undefined} />
       </Sheet>
     </div>
   )
@@ -427,12 +428,12 @@ function PresetList({ onPick, onReset }: { onPick: (i: number) => void; onReset:
   )
 }
 
-function SharePanel({ state, setState, onDownload, say, online }: {
+function SharePanel({ state, setState, onDownload, say, online, onPublish }: {
   state: CardState; setState: (fn: (s: CardState) => CardState) => void
-  onDownload: () => void; say: (m: string) => void; online: boolean
+  onDownload: () => void; say: (m: string) => void; online: boolean; onPublish?: () => void
 }) {
   const qrBlock = state.blocks.find(b => b.type === 'qr')
-  const [mode, setMode] = useState<'vcard' | 'url'>(online ? 'url' : 'vcard')
+  const [mode, setMode] = useState<'vcard' | 'url'>(online || onPublish ? 'url' : 'vcard')
   const p = state.profile, f = activeFields(state)
   const payload = mode === 'vcard' ? buildVCard(state, true) : cardUrl(state)
   const rows = ([
@@ -457,7 +458,10 @@ function SharePanel({ state, setState, onDownload, say, online }: {
         className="mx-auto my-5 inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-inner">
         <QrSvg text={payload} className="size-[200px]" />
       </motion.div>
-      <p className="mb-4 px-2 text-[11px] text-slate-500">{mode === 'vcard' ? 'Salva subito il contatto, anche senza internet, ma non permette di aggiungervi come amici.' : online ? `Apre la tua card (${payload.replace(/^https?:\/\//, '')}): da lì si salva il contatto e ci si aggiunge agli amici.` : 'Il link funziona solo dopo aver fatto l’accesso e pubblicato la card (Account).'}</p>
+      <p className="mb-4 px-2 text-[11px] text-slate-500">{mode === 'vcard' ? 'Salva subito il contatto, anche senza internet, ma non permette di aggiungervi come amici.' : online ? `Apre la tua card (${payload.replace(/^https?:\/\//, '')}): da lì si salva il contatto e ci si aggiunge agli amici.` : 'Il link funziona solo dopo aver fatto l’accesso e pubblicato la card.'}</p>
+      {mode === 'url' && !online && onPublish && (
+        <button onClick={onPublish} className="mb-4 h-11 w-full rounded-xl text-sm font-semibold text-white" style={{ background: 'var(--accent)' }}>Pubblica la card e attiva il link</button>
+      )}
       <div className="flex gap-2">
         <button onClick={copyContacts} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-sm font-semibold text-slate-800 active:bg-slate-200"><Copy className="size-4" />Copia recapiti</button>
         <button onClick={onDownload} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-white" style={{ background: 'var(--accent)' }}><Download className="size-4" />Scarica .vcf</button>
