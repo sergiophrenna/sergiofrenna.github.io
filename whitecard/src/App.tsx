@@ -1,7 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Copy, Download, Eye, FileCode2, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact, Loader2 } from 'lucide-react'
+import { Check, Copy, Download, Eye, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { CardView, QrSvg } from './CardView'
 import { BlocksPanel, Library, ProfilePanel, StylePanel, type Api } from './Editor'
 import {
@@ -35,22 +34,6 @@ async function copyText(t: string) {
     const ta = Object.assign(document.createElement('textarea'), { value: t }); ta.style.cssText = 'position:fixed;opacity:0'
     document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy') } catch { /* noop */ } ta.remove(); return ok
   }
-}
-
-/** Standalone, editor-free page — like the original "Esporta HTML singolo". */
-function exportHtml(s: CardState) {
-  const css = Array.from(document.querySelectorAll('style')).map(x => x.textContent).join('\n')
-  const card = renderToStaticMarkup(<CardView state={s} exportMode />)
-  const name = fullName(s.profile).replace(/</g, '&lt;')
-  return `<!DOCTYPE html>
-<html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${name} — Biglietto da Visita Digitale</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
-<style>${css}</style></head>
-<body class="${s.theme.dark ? 'bg-slate-950' : 'bg-slate-100'} font-sans antialiased">
-<main class="mx-auto flex min-h-screen max-w-[420px] flex-col justify-center px-4 py-8">${card}</main>
-</body></html>`
 }
 
 type Tab = 'profile' | 'blocks' | 'style'
@@ -205,8 +188,6 @@ function Studio() {
     say(`Stile “${PRESETS[i].label}” applicato`, true)
   }
   const downloadVcf = () => { tryDownload(buildVCard(state), 'text/vcard;charset=utf-8', `${safeName(state.profile)}.vcf`); haptic(18); say('File contatto (.vcf) scaricato') }
-  const doExport = () => { tryDownload(exportHtml(state), 'text/html;charset=utf-8', `${safeName(state.profile).toLowerCase()}.html`); say('Pagina HTML standalone esportata') }
-  const copyExport = async () => say(await copyText(exportHtml(state)) ? 'HTML copiato negli appunti' : 'Copia non riuscita')
 
   const actProps = { onSave: downloadVcf, onShare: () => setSheet('share'), onAct: (m: string) => say(`Anteprima · apertura ${m}`) }
   const enabled = state.blocks.filter(b => b.enabled).length
@@ -303,7 +284,7 @@ function Studio() {
         <NewPasswordForm onDone={m => { setRecovery(false); say(m) }} />
       </Sheet>
       <Sheet open={sheet === 'share'} onClose={() => setSheet(null)} title={fullName(state.profile)}>
-        <SharePanel state={state} setState={setState} onDownload={downloadVcf} onExport={doExport} onCopyExport={copyExport} say={say} />
+        <SharePanel state={state} setState={setState} onDownload={downloadVcf} say={say} />
       </Sheet>
     </div>
   )
@@ -384,16 +365,14 @@ function PresetList({ onPick, onReset }: { onPick: (i: number) => void; onReset:
   )
 }
 
-function SharePanel({ state, setState, onDownload, onExport, onCopyExport, say }: {
+function SharePanel({ state, setState, onDownload, say }: {
   state: CardState; setState: (fn: (s: CardState) => CardState) => void
-  onDownload: () => void; onExport: () => void; onCopyExport: () => void; say: (m: string) => void
+  onDownload: () => void; say: (m: string) => void
 }) {
   const qrBlock = state.blocks.find(b => b.type === 'qr')
   const [mode, setMode] = useState<'vcard' | 'url'>(qrBlock?.type === 'qr' ? qrBlock.data.mode : 'vcard')
-  const [raw, setRaw] = useState(false)
   const p = state.profile, f = activeFields(state)
   const payload = mode === 'vcard' ? buildVCard(state, true) : (normalizeUrl(p.website) || cardUrl(state))
-  const vcf = buildVCard(state)
   const rows = ([
     ['Nome', fullName(p)], ['Ruolo', f.role ? p.role : ''], ['Azienda', f.company ? p.company : ''],
     ['Telefono', f.phone ? p.phone : ''], ['Email', f.email ? p.email : ''], ['Sito', f.website ? p.website : ''],
@@ -426,14 +405,7 @@ function SharePanel({ state, setState, onDownload, onExport, onCopyExport, say }
       <dl className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white text-left ring-1 ring-slate-200">
         {rows.map(([k, v]) => <div key={k} className="grid grid-cols-[5.5rem_1fr] gap-2 px-3.5 py-2.5 text-[13px]"><dt className="text-slate-500">{k}</dt><dd className="break-words text-slate-900">{v}</dd></div>)}
       </dl>
-      <button onClick={() => setRaw(r => !r)} className="mt-1 h-11 text-sm font-medium text-slate-600">{raw ? 'Nascondi' : 'Mostra'} sorgente vCard</button>
-      {raw && <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-slate-900 p-3 text-left text-[11px] leading-relaxed text-slate-100">{vcf.replace(/(PHOTO[^:]*:).*/, '$1… (immagine)')}</pre>}
 
-      <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
-        <button onClick={onExport} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-sm font-semibold text-white active:bg-emerald-700"><Download className="size-4" />Esporta HTML singolo (pronto per hosting)</button>
-        <button onClick={onCopyExport} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-slate-600 active:bg-slate-100"><FileCode2 className="size-4" />Copia l’HTML negli appunti</button>
-        <p className="text-[11px] leading-normal text-slate-500">Pagina autonoma senza editor, da caricare su GitHub Pages, Netlify o sul tuo sito. Se il download è bloccato dall’anteprima, usa “Copia l’HTML”.</p>
-      </div>
     </div>
   )
 }
