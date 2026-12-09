@@ -6,6 +6,12 @@ import type { CardState } from './model'
 
 export interface User { id: string; email: string; name: string; avatar: string; provider: string }
 export interface Remote { card: CardState; published: boolean }
+/** Impegno personale: visibile solo al suo proprietario. */
+export interface WEvent { id: string; title: string; starts_at: string; ends_at: string | null; all_day: boolean; location: string; notes: string }
+export type NewEvent = Omit<WEvent, 'id'>
+export interface MemberInfo { newsletter: boolean; isAdmin: boolean }
+/** Riga dell'elenco iscritti (solo amministratori): account + dati della card. */
+export interface Member { user_id: string; email: string; name: string; provider: string; newsletter: boolean; created_at: string; card: CardState | null; slug: string; published: boolean }
 export type AuthEvent = 'signed_in' | 'signed_out' | 'password_recovery'
 
 export interface Backend {
@@ -22,6 +28,12 @@ export interface Backend {
   saveCard(card: CardState, published: boolean): Promise<void>
   deleteCard(): Promise<void>
   loadPublic(slug: string): Promise<CardState | null>
+  getMember(u: User): Promise<MemberInfo>
+  setNewsletter(v: boolean): Promise<void>
+  listEvents(): Promise<WEvent[]>
+  addEvent(e: NewEvent): Promise<WEvent>
+  deleteEvent(id: string): Promise<void>
+  listMembers(): Promise<Member[]>
 }
 
 export class SlugTakenError extends Error { constructor() { super('slug_taken') } }
@@ -87,11 +99,42 @@ function supabaseBackend(url: string, key: string): Backend {
       if (error) throw error
       return (data?.data as CardState) ?? null
     },
+    async getMember(u) {
+      // la riga viene creata dal trigger alla registrazione; l'upsert copre gli account nati prima
+      await sb.from('members').upsert({ user_id: u.id, email: u.email, name: u.name, provider: u.provider, last_seen: new Date().toISOString() }, { onConflict: 'user_id', ignoreDuplicates: false })
+      const [{ data }, { data: admin }] = await Promise.all([
+        sb.from('members').select('newsletter').eq('user_id', u.id).maybeSingle(),
+        sb.rpc('is_admin'),
+      ])
+      return { newsletter: !!data?.newsletter, isAdmin: admin === true }
+    },
+    async setNewsletter(v) { const { error } = await sb.from('members').update({ newsletter: v }).eq('user_id', await uid()); if (error) throw error },
+    async listEvents() {
+      const { data, error } = await sb.from('events').select('id,title,starts_at,ends_at,all_day,location,notes').eq('user_id', await uid()).order('starts_at')
+      if (error) throw error
+      return (data ?? []) as WEvent[]
+    },
+    async addEvent(e) {
+      const { data, error } = await sb.from('events').insert({ ...e, user_id: await uid() }).select('id,title,starts_at,ends_at,all_day,location,notes').single()
+      if (error) throw error
+      return data as WEvent
+    },
+    async deleteEvent(id) { const { error } = await sb.from('events').delete().eq('id', id); if (error) throw error },
+    async listMembers() {
+      const [m, c] = await Promise.all([
+        sb.from('members').select('user_id,email,name,provider,newsletter,created_at').order('created_at', { ascending: false }),
+        sb.from('cards').select('user_id,slug,published,data'),
+      ])
+      if (m.error) throw m.error
+      if (c.error) throw c.error
+      const cards = new Map((c.data ?? []).map(r => [r.user_id as string, r]))
+      return (m.data ?? []).map(r => { const k = cards.get(r.user_id); return { ...r, card: (k?.data as CardState) ?? null, slug: k?.slug ?? '', published: !!k?.published } as Member })
+    },
   }
 }
 
 /* ---------------- Demo (local simulation) ---------------- */
-interface DemoDB { users: Record<string, { id: string; email: string; password: string; name: string; provider: string }>; cards: Record<string, Remote>; session: string | null }
+interface DemoDB { users: Record<string, { id: string; email: string; password: string; name: string; provider: string; newsletter?: boolean; created_at?: string }>; cards: Record<string, Remote>; events?: Record<string, (WEvent & { user_id: string })>; session: string | null }
 const DB_KEY = 'whitecard.demo.db'
 function demoBackend(): Backend {
   const read = (): DemoDB => { try { return JSON.parse(localStorage.getItem(DB_KEY) || '') } catch { return { users: {}, cards: {}, session: null } } }
@@ -120,7 +163,7 @@ function demoBackend(): Backend {
       if (password.length < 8) throw new Error('Password should be at least 8 characters')
       if (Object.values(db.users).some(x => x.email === email)) throw new Error('User already registered')
       const id = 'e-' + Math.random().toString(36).slice(2, 8)
-      db.users[id] = { id, email, password, name: '', provider: 'email' }; write(db); login(id)
+      db.users[id] = { id, email, password, name: '', provider: 'email', created_at: new Date().toISOString() }; write(db); login(id)
       return { needsConfirm: false }
     },
     async resetPassword() { await wait() },
@@ -134,6 +177,16 @@ function demoBackend(): Backend {
     },
     async deleteCard() { const { db, id } = me(); delete db.cards[id]; write(db) },
     async loadPublic(slug) { const c = Object.values(read().cards).find(v => v.card.slug === slug && v.published); return c?.card ?? null },
+    // in locale l'utente è amministratore di se stesso, così l'elenco iscritti si può provare
+    async getMember() { const { db, id } = me(); return { newsletter: !!db.users[id]?.newsletter, isAdmin: true } },
+    async setNewsletter(v) { const { db, id } = me(); db.users[id].newsletter = v; write(db) },
+    async listEvents() { const { db, id } = me(); return Object.values(db.events ?? {}).filter(e => e.user_id === id).sort((a, b) => a.starts_at.localeCompare(b.starts_at)) },
+    async addEvent(e) { const { db, id } = me(); const ev = { ...e, id: 'ev-' + Math.random().toString(36).slice(2, 9), user_id: id }; db.events = { ...(db.events ?? {}), [ev.id]: ev }; write(db); return ev },
+    async deleteEvent(eid) { const { db } = me(); if (db.events) delete db.events[eid]; write(db) },
+    async listMembers() {
+      const db = read()
+      return Object.values(db.users).map(u => ({ user_id: u.id, email: u.email, name: u.name, provider: u.provider, newsletter: !!u.newsletter, created_at: u.created_at ?? '', card: db.cards[u.id]?.card ?? null, slug: db.cards[u.id]?.card.slug ?? '', published: !!db.cards[u.id]?.published }))
+    },
   }
 }
 

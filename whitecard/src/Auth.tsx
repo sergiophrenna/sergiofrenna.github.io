@@ -1,7 +1,8 @@
 import { motion } from 'framer-motion'
-import { Contact, Copy, ExternalLink, Globe, Loader2, LogOut, Mail, Trash2, UserPlus } from 'lucide-react'
+import { CalendarDays, Contact, Copy, ExternalLink, Globe, IdCard, Loader2, LogOut, Mail, Megaphone, Trash2, UserPlus, Users } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { authMessage, backend, type User } from './backend'
+import { authMessage, backend, type MemberInfo, type User } from './backend'
+import { EventsPanel, MembersPanel } from './Members'
 import { CardView } from './CardView'
 import { cardUrl, fullName, type CardState } from './model'
 import { Field, Segmented, Toggle } from './ui'
@@ -93,10 +94,19 @@ export function NewPasswordForm({ onDone }: { onDone: (msg: string) => void }) {
 
 export type Sync = 'local' | 'syncing' | 'synced' | 'offline' | 'error'
 
-export function AccountPanel({ user, state, published, setPublished, sync, onSignOut, onDeleteCloud, onCopy, onLogin }: {
+export function AccountPanel({ user, state, published, setPublished, sync, onSignOut, onDeleteCloud, onCopy, onLogin, say, copy }: {
   user: User | null; state: CardState; published: boolean; setPublished: (v: boolean) => void; sync: Sync
   onSignOut: () => void; onDeleteCloud: () => void; onCopy: (t: string) => void; onLogin: () => void
+  say: (m: string) => void; copy: (t: string) => Promise<boolean>
 }) {
+  const [tab, setTab] = useState<'card' | 'events' | 'members'>('card')
+  const [member, setMember] = useState<MemberInfo | null>(null)
+  useEffect(() => { if (user) backend.getMember(user).then(setMember).catch(() => setMember({ newsletter: false, isAdmin: false })) }, [user])
+  const setNewsletter = async (v: boolean) => {
+    setMember(m => m && { ...m, newsletter: v })
+    try { await backend.setNewsletter(v); say(v ? 'Iscritto alla mailing list' : 'Disiscritto dalla mailing list') }
+    catch { setMember(m => m && { ...m, newsletter: !v }); say('Non è stato possibile salvare la scelta') }
+  }
   if (!user) return (
     <div className="space-y-4 text-left">
       <p className="text-sm text-slate-600">Stai usando whitecard senza account: la card è salvata solo su questo dispositivo e non ha un link pubblico.</p>
@@ -105,8 +115,15 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
   )
   const url = cardUrl(state)
   const Row = ({ children }: { children: ReactNode }) => <div className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">{children}</div>
+  type T = 'card' | 'events' | 'members'
+  const tabs: { v: T; label: ReactNode }[] = [{ v: 'card', label: <><IdCard className="size-4" />Account</> }, { v: 'events', label: <><CalendarDays className="size-4" />Impegni</> }]
+  if (member?.isAdmin) tabs.push({ v: 'members', label: <><Users className="size-4" />Iscritti</> })
   return (
     <div className="space-y-3 text-left">
+      <Segmented id="acct" value={tab} onChange={setTab} options={tabs} />
+      {tab === 'events' && <EventsPanel user={user} say={say} />}
+      {tab === 'members' && <MembersPanel say={say} copy={copy} />}
+      {tab === 'card' && <>
       <Row>
         {user.avatar ? <img src={user.avatar} alt="" className="size-11 rounded-full object-cover" referrerPolicy="no-referrer" />
           : <span className="grid size-11 place-items-center rounded-full font-display font-bold text-white" style={{ background: 'var(--accent)' }}>{(user.name || user.email)[0]?.toUpperCase()}</span>}
@@ -137,7 +154,18 @@ export function AccountPanel({ user, state, published, setPublished, sync, onSig
       </div>
 
       <button onClick={onSignOut} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 font-semibold text-white"><LogOut className="size-4" />Esci</button>
+      <h3 className="px-1 pt-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Mailing list</h3>
+      <div className="rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+        <div className="flex items-center gap-3">
+          <Megaphone className="size-5 shrink-0 text-slate-500" />
+          <span className="flex-1 text-[15px] font-medium">Ricevi novità da Mulciber Press</span>
+          <Toggle label="Iscriviti alla mailing list" on={!!member?.newsletter} onChange={setNewsletter} />
+        </div>
+        <p className="mt-2 text-xs text-slate-500">Email su uscite, fiere ed eventi. Puoi disiscriverti qui in ogni momento.</p>
+      </div>
+
       <button onClick={onDeleteCloud} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-rose-700 active:bg-rose-50"><Trash2 className="size-4" />Elimina la card dal cloud</button>
+      </>}
     </div>
   )
 }

@@ -276,7 +276,7 @@ function Studio() {
       <Sheet open={sheet === 'account'} onClose={() => setSheet(null)} title={user ? 'Il tuo account' : 'Account'}>
         <AccountPanel user={user} state={state} published={published} sync={sync}
           setPublished={v => { setPublished(v); say(v ? 'Card pubblicata: il link è attivo' : 'Card non più pubblica') }}
-          onSignOut={signOut} onCopy={async t => say(await copyText(t) ? 'Link copiato' : 'Copia non riuscita')}
+          onSignOut={signOut} onCopy={async t => say(await copyText(t) ? 'Link copiato' : 'Copia non riuscita')} say={say} copy={copyText}
           onLogin={() => { setSheet(null); setSkipAuth(false); try { localStorage.removeItem('whitecard.skipAuth') } catch { /* noop */ } }}
           onDeleteCloud={async () => { try { await backend.deleteCard(); await signOut(); say('Card eliminata dal cloud: resta su questo dispositivo') } catch { say('Eliminazione non riuscita') } }} />
       </Sheet>

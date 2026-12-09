@@ -27,3 +27,15 @@ Già attivo. In **Authentication → Providers → Email** puoi lasciare "Confir
 Apri l'app, tocca **Continua con Google**, poi in **Account** attiva **Pagina pubblica**: il link `…/whitecard/?c=tuo-indirizzo` è la tua card pubblica, ed è quello che usa il QR "Link pagina".
 
 Nota iPhone: se l'app è installata sulla Home, il login Google può completarsi in Safari; in quel caso riapri l'app dalla Home e accedi di nuovo (la sessione è per singola app/browser).
+
+
+## Iscritti, mailing list e impegni
+
+1. In Supabase → **SQL Editor → New query** incolla ed esegui `supabase/aggiornamento-iscritti-impegni.sql`.
+2. Accedi almeno una volta a whitecard con il tuo account, poi esegui nello SQL Editor (con la tua email):
+   ```sql
+   insert into public.admins (user_id) select id from auth.users where email = 'LA-TUA-EMAIL' on conflict do nothing;
+   ```
+3. Riapri whitecard: in **Account** compare la scheda **Iscritti** (elenco, “Copia email iscritti”, “Scarica CSV”).
+
+Ogni account ha la scheda **Impegni**: gli impegni si aggiungono al proprio Google Calendar (si apre l'evento già compilato sull'account connesso) o, con il file .ics, a Calendario Apple e Outlook.
