@@ -225,7 +225,7 @@ function Studio() {
   }
   const downloadVcf = () => { tryDownload(buildVCard(state), 'text/vcard;charset=utf-8', `${safeName(state.profile)}.vcf`); haptic(18); say('File contatto (.vcf) scaricato') }
 
-  const actProps = { onSave: downloadVcf, onShare: () => setSheet('share'), onAct: (m: string) => say(`Anteprima · apertura ${m}`) }
+  const actProps = { onSave: downloadVcf, onAct: (m: string) => say(`Anteprima · apertura ${m}`) }
   const enabled = state.blocks.filter(b => b.enabled).length
   const pageBg = state.theme.dark ? 'bg-slate-950' : 'bg-slate-100'
   const accentStyle = { '--accent': state.theme.color } as CSSProperties

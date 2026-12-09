@@ -88,7 +88,7 @@ export function CardView({ state, highlight, onSave, onShare, onAct, exportMode 
 
   const hl = (b: Block) => highlight?.id === b.id
   const k = (b: Block) => b.id + (hl(b) ? '-' + highlight!.n : '')
-  const qrCorner = !exportMode && (
+  const qrCorner = !exportMode && onShare && (
     <button onClick={onShare} aria-label="Mostra QR Code" className="absolute -right-2 top-0 grid size-11 place-items-center rounded-2xl bg-slate-100 text-slate-600 active:scale-95 dark:bg-slate-800 dark:text-slate-300"><QrCode className="size-5" /></button>
   )
 
@@ -112,7 +112,7 @@ export function CardView({ state, highlight, onSave, onShare, onAct, exportMode 
                   ? <img src={COMPANY.wordmark} alt={COMPANY.name} className="absolute left-1/2 top-[38px] w-44 -translate-x-1/2 select-none" draggable={false} />
                   : <div className="absolute inset-0 opacity-15" style={{ backgroundImage: 'radial-gradient(circle at 20% 20%, white 1.5px, transparent 1.5px)', backgroundSize: '18px 18px' }} />}
               </div>
-              {!exportMode && (
+              {!exportMode && onShare && (
                 <button onClick={onShare} title="Mostra QR Code" aria-label="Mostra QR Code"
                   className="absolute right-4 top-4 grid size-11 place-items-center rounded-2xl bg-white/20 text-white shadow-sm backdrop-blur-md active:scale-95">
                   <QrCode className="size-5" />
@@ -165,7 +165,7 @@ export function CardView({ state, highlight, onSave, onShare, onAct, exportMode 
             {exportMode
               ? <a href={vcfHref} onClick={() => onSave?.()} download={`${name.replace(/[^\w]+/g, '_')}.vcf`} className={`flex min-h-12 flex-1 items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-white shadow-md ${r}`} style={{ background: 'var(--accent)' }}><UserPlus className="size-4" />{b.data.label}</a>
               : <motion.button whileTap={{ scale: 0.98 }} onClick={onSave} className={`flex min-h-12 flex-1 items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-white shadow-md ${r}`} style={{ background: 'var(--accent)' }}><UserPlus className="size-4" />{b.data.label}</motion.button>}
-            {!exportMode && (
+            {!exportMode && onShare && (
               <motion.button whileTap={{ scale: 0.95 }} onClick={onShare} title="Condividi o scansiona QR" aria-label="Condividi o scansiona QR"
                 className={`grid min-h-12 place-items-center bg-slate-100 px-4 text-slate-700 dark:bg-slate-800 dark:text-slate-200 ${r}`}><Share2 className="size-4" /></motion.button>
             )}
