@@ -15,7 +15,7 @@ export interface Stats { views_total: number; views_30: number; saves_total: num
 export type Role = 'founder' | 'staff' | 'user'
 export interface MemberInfo { newsletter: boolean; isAdmin: boolean; role: Role }
 /** Riga dell'elenco iscritti (solo amministratori): account + dati della card. */
-export interface Member { user_id: string; email: string; name: string; provider: string; newsletter: boolean; role: Role; created_at: string; card: CardState | null; slug: string; published: boolean }
+export interface Member { user_id: string; email: string; name: string; provider: string; newsletter: boolean; role: Role; created_at: string; last_seen?: string | null; tags?: string[]; card: CardState | null; slug: string; published: boolean }
 export type AuthEvent = 'signed_in' | 'signed_out' | 'password_recovery'
 
 export interface Backend {
@@ -40,6 +40,7 @@ export interface Backend {
   listMembers(): Promise<Member[]>
   assignEvent(userId: string, e: NewEvent, byName: string): Promise<void>
   setRole(email: string, role: Role): Promise<void>
+  setTags(userId: string, tags: string[]): Promise<void>
   addFriend(slug: string): Promise<boolean>
   isFriend(slug: string): Promise<boolean>
   listFriends(): Promise<Friend[]>
@@ -147,6 +148,7 @@ function supabaseBackend(url: string, key: string): Backend {
       if (error) throw error
     },
     async setRole(email, role) { const { error } = await sb.rpc('invite_role', { target_email: email, new_role: role }); if (error) throw error },
+    async setTags(userId, tags) { const { error } = await sb.rpc('set_tags', { target: userId, new_tags: tags }); if (error) throw error },
     async addFriend(slug) { const { data, error } = await sb.rpc('add_friend', { card_slug: slug }); if (error) throw error; return data === true },
     async isFriend(slug) { const { data } = await sb.rpc('is_friend', { card_slug: slug }); return data === true },
     async listFriends() {
@@ -171,7 +173,7 @@ function supabaseBackend(url: string, key: string): Backend {
 }
 
 /* ---------------- Demo (local simulation) ---------------- */
-interface DemoDB { users: Record<string, { id: string; email: string; password: string; name: string; provider: string; newsletter?: boolean; created_at?: string; role?: Role }>; cards: Record<string, Remote>; events?: Record<string, (WEvent & { user_id: string })>; friends?: { a: string; b: string; since: string }[]; hits?: { user_id: string; kind: string; at: string }[]; session: string | null }
+interface DemoDB { users: Record<string, { id: string; email: string; password: string; name: string; provider: string; newsletter?: boolean; created_at?: string; role?: Role; tags?: string[] }>; cards: Record<string, Remote>; events?: Record<string, (WEvent & { user_id: string })>; friends?: { a: string; b: string; since: string }[]; hits?: { user_id: string; kind: string; at: string }[]; session: string | null }
 const DB_KEY = 'whitecard.demo.db'
 function demoBackend(): Backend {
   const read = (): DemoDB => { try { return JSON.parse(localStorage.getItem(DB_KEY) || '') } catch { return { users: {}, cards: {}, session: null } } }
@@ -217,13 +219,14 @@ function demoBackend(): Backend {
     // in locale l'utente è amministratore di se stesso, così l'elenco iscritti si può provare
     async getMember() { const { db, id } = me(); return { newsletter: !!db.users[id]?.newsletter, isAdmin: true, role: 'founder' } },
     async setRole(email, role) { const db = read(); const u = Object.values(db.users).find(x => x.email === email.toLowerCase()); if (u) { u.role = role; write(db) } },
+    async setTags(userId, tags) { const db = read(); if (db.users[userId]) { db.users[userId].tags = tags; write(db) } },
     async setNewsletter(v) { const { db, id } = me(); db.users[id].newsletter = v; write(db) },
     async listEvents() { const { db, id } = me(); return Object.values(db.events ?? {}).filter(e => e.user_id === id).sort((a, b) => a.starts_at.localeCompare(b.starts_at)) },
     async addEvent(e) { const { db, id } = me(); const ev = { ...e, id: 'ev-' + Math.random().toString(36).slice(2, 9), user_id: id }; db.events = { ...(db.events ?? {}), [ev.id]: ev }; write(db); return ev },
     async deleteEvent(eid) { const { db } = me(); if (db.events) delete db.events[eid]; write(db) },
     async listMembers() {
       const db = read()
-      return Object.values(db.users).map(u => ({ user_id: u.id, email: u.email, name: u.name, provider: u.provider, newsletter: !!u.newsletter, role: u.role ?? 'user', created_at: u.created_at ?? '', card: db.cards[u.id]?.card ?? null, slug: db.cards[u.id]?.card.slug ?? '', published: !!db.cards[u.id]?.published }))
+      return Object.values(db.users).map(u => ({ user_id: u.id, email: u.email, name: u.name, provider: u.provider, newsletter: !!u.newsletter, role: u.role ?? 'user', created_at: u.created_at ?? '', tags: u.tags ?? [], card: db.cards[u.id]?.card ?? null, slug: db.cards[u.id]?.card.slug ?? '', published: !!db.cards[u.id]?.published }))
     },
     async assignEvent(userId, e, byName) { const { db } = me(); const ev = { ...e, id: 'ev-' + Math.random().toString(36).slice(2, 9), user_id: userId, assigned_by_name: byName }; db.events = { ...(db.events ?? {}), [ev.id]: ev }; write(db) },
     async addFriend(slug) {

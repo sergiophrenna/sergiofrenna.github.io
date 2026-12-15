@@ -205,6 +205,9 @@ function EventForm({ onSubmit, onCancel, submitLabel = 'Salva', invite, defaultD
 }
 
 /* ---------------- Iscritti (solo amministratori) ---------------- */
+const TAGS = ['editor', 'localizzazione', 'comunicazione', 'marketing'] as const
+const ROLE_ORDER: Record<Role, number> = { founder: 0, staff: 1, user: 2 }
+const fmtDate = (d?: string | null) => d ? new Date(d).toLocaleDateString('it-IT') : ''
 const csvCell = (v: string) => /[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v
 
 export function MembersPanel({ user, say, copy }: { user: User; say: (m: string) => void; copy: (t: string) => Promise<boolean> }) {
@@ -215,23 +218,29 @@ export function MembersPanel({ user, say, copy }: { user: User; say: (m: string)
   const [onlyNews, setOnlyNews] = useState(false)
   const [roleF, setRoleF] = useState<Role | 'all'>('all')
   const [invite, setInvite] = useState('')
+  const [tagF, setTagF] = useState<string | null>(null)
+  const toggleTag = async (r: Member, t: string) => {
+    const cur = r.tags ?? [], next = cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]
+    try { await backend.setTags(r.user_id, next); setRows(rs => (rs ?? []).map(x => x.user_id === r.user_id ? { ...x, tags: next } : x)) }
+    catch { say('Operazione non riuscita: aggiorna il database (aggiornamento-rubrica-tag.sql)') }
+  }
   const reload = () => backend.listMembers().then(setRows)
   const setRole = async (email: string, role: Role, label: string) => {
     try { await backend.setRole(email, role); await reload(); say(label) } catch { say('Operazione non riuscita: aggiorna il database (aggiornamento-ruoli.sql)') }
   }
   useEffect(() => { backend.listMembers().then(setRows).catch(() => { setError(true); setRows([]) }) }, [])
 
-  const list = useMemo(() => (rows ?? []).filter(r => (!onlyNews || r.newsletter) && (roleF === 'all' || (r.role ?? 'user') === roleF) &&
-    `${r.email} ${r.name} ${r.card ? fullName(r.card.profile) + ' ' + r.card.profile.role + ' ' + r.card.profile.company : ''}`.toLowerCase().includes(q.trim().toLowerCase())), [rows, q, onlyNews, roleF])
+  const list = useMemo(() => (rows ?? []).filter(r => (!onlyNews || r.newsletter) && (roleF === 'all' || (r.role ?? 'user') === roleF) && (!tagF || (r.tags ?? []).includes(tagF)) &&
+    `${r.email} ${r.name} ${r.card ? fullName(r.card.profile) + ' ' + r.card.profile.role + ' ' + r.card.profile.company : ''}`.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => ROLE_ORDER[a.role ?? 'user'] - ROLE_ORDER[b.role ?? 'user']), [rows, q, onlyNews, roleF, tagF])
   const subscribers = (rows ?? []).filter(r => r.newsletter)
 
   const exportCsv = () => {
-    const head = ['Nome', 'Email', 'Ruolo', 'Mailing list', 'Ruolo', 'Azienda', 'Telefono', 'Email card', 'Sito', 'Link card', 'Accesso', 'Registrato il']
+    const head = ['Nome', 'Email', 'Ruolo', 'Tag', 'Mailing list', 'Qualifica', 'Azienda', 'Telefono', 'Email card', 'Sito', 'Link card', 'Accesso con', 'Registrato il', 'Ultimo accesso']
     const base = location.origin + location.pathname + '?c='
     const lines = list.map(r => {
       const p = r.card?.profile
-      return [p ? fullName(p) : r.name, r.email, ROLE_LABEL[r.role ?? 'user'], r.newsletter ? 'sì' : 'no', p?.role ?? '', p?.company ?? '', p?.phone ?? '', p?.email ?? '', p?.website ?? '',
-        r.published && r.slug ? base + r.slug : '', r.provider === 'google' ? 'Google' : 'Email', r.created_at ? new Date(r.created_at).toLocaleDateString('it-IT') : '']
+      return [p ? fullName(p) : r.name, r.email, ROLE_LABEL[r.role ?? 'user'], (r.tags ?? []).join(', '), r.newsletter ? 'sì' : 'no', p?.role ?? '', p?.company ?? '', p?.phone ?? '', p?.email ?? '', p?.website ?? '',
+        r.published && r.slug ? base + r.slug : '', r.provider === 'google' ? 'Google' : 'Email', fmtDate(r.created_at), fmtDate(r.last_seen)]
         .map(v => csvCell(String(v))).join(';')
     })
     downloadFile('﻿' + [head.join(';'), ...lines].join('\r\n'), 'text/csv;charset=utf-8', `iscritti-whitecard-${today()}.csv`)
@@ -263,6 +272,13 @@ export function MembersPanel({ user, say, copy }: { user: User; say: (m: string)
           </button>
         ))}
       </div>
+      {roleF !== 'user' && <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        {TAGS.map(t => (
+          <button key={t} onClick={() => setTagF(tagF === t ? null : t)} className={`h-8 shrink-0 rounded-full px-3 text-xs font-semibold capitalize ${tagF === t ? 'text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}`} style={tagF === t ? { background: 'var(--accent)' } : undefined}>
+            #{t} {(rows ?? []).filter(r => (r.tags ?? []).includes(t)).length}
+          </button>
+        ))}
+      </div>}
       <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:border-slate-900">
         <Search className="size-4 text-slate-400" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Cerca nome, email, ruolo…" className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
       </label>
@@ -279,8 +295,14 @@ export function MembersPanel({ user, say, copy }: { user: User; say: (m: string)
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">{r.provider === 'google' ? 'Google' : 'Email'}</span>
               {r.newsletter && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">Mailing list</span>}
               {r.published && r.slug && <a href={`?c=${r.slug}`} target="_blank" rel="noopener" className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700">Card pubblica ↗</a>}
-              {r.created_at && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">dal {new Date(r.created_at).toLocaleDateString('it-IT')}</span>}
+              {r.created_at && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">dal {fmtDate(r.created_at)}</span>}
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">{r.last_seen ? `ultimo accesso ${fmtDate(r.last_seen)}` : 'mai entrato'}</span>
             </div>
+            {r.role === 'staff' && <div className="mt-2 flex flex-wrap gap-1.5">
+              {TAGS.map(t => { const on = (r.tags ?? []).includes(t); return (
+                <button key={t} onClick={() => toggleTag(r, t)} aria-pressed={on} className={`h-7 rounded-full px-2.5 text-xs font-semibold capitalize ${on ? 'text-white' : 'bg-slate-50 text-slate-500 ring-1 ring-slate-200'}`} style={on ? { background: 'var(--accent)' } : undefined}>{t}</button>
+              ) })}
+            </div>}
             {r.role !== 'founder' && (
               <button onClick={() => setRole(r.email, r.role === 'staff' ? 'user' : 'staff', r.role === 'staff' ? `${name} non è più staff` : `${name} ora è staff`)}
                 className="mt-2 h-9 w-full rounded-xl text-[13px] font-semibold text-slate-600 ring-1 ring-slate-200 active:bg-slate-50">

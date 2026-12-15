@@ -242,7 +242,7 @@ function Studio() {
     { v: 'events', label: 'Eventi', icon: <CalendarDays className="size-4" /> },
     { v: 'friends', label: 'Amici', icon: <HeartHandshake className="size-4" /> },
     { v: 'stats', label: 'Statistiche', icon: <BarChart3 className="size-4" /> },
-    ...(isAdmin ? [{ v: 'members' as AccTab, label: 'Team e iscritti', icon: <Users className="size-4" /> }] : []),
+    ...(isAdmin ? [{ v: 'members' as AccTab, label: 'Rubrica fondatori', icon: <Users className="size-4" /> }] : []),
   ]
   const areaNav = (cls: string) => user ? (
     <nav className={`flex flex-wrap justify-center gap-2 ${cls}`}>
