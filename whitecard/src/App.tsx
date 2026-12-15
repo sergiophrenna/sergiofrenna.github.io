@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Copy, Download, Eye, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact, Loader2, CalendarDays, HeartHandshake, BarChart3, Users } from 'lucide-react'
+import { Check, Copy, Download, Eye, Layers, Paintbrush, RotateCcw, Share2, Sparkles, UserRound, Contact, Loader2, CalendarDays, UserPlus, HeartHandshake, BarChart3, Users } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { CardView, QrSvg } from './CardView'
 import { BlocksPanel, Library, ProfilePanel, StylePanel, type Api } from './Editor'
@@ -7,7 +7,7 @@ import {
   BLOCK_META, COMPANY, PRESETS, activeFields, buildVCard, cardUrl, fullName, RIVAL, exclusive, migrate, newBlock,
   type BlockType, type CardState, type Profile,
 } from './model'
-import { Segmented, Sheet, Toast, haptic } from './ui'
+import { Field, Segmented, Sheet, Toast, haptic } from './ui'
 import { SlugTakenError, backend, type User } from './backend'
 import { AccountPanel, AuthScreen, NewPasswordForm, PublicView, type AccTab, type Sync } from './Auth'
 
@@ -239,7 +239,7 @@ function Studio() {
     </div>
   )
   const areaItems: { v: AccTab; label: string; icon: ReactNode }[] = [
-    { v: 'events', label: 'Impegni', icon: <CalendarDays className="size-4" /> },
+    { v: 'events', label: 'Eventi', icon: <CalendarDays className="size-4" /> },
     { v: 'friends', label: 'Amici', icon: <HeartHandshake className="size-4" /> },
     { v: 'stats', label: 'Statistiche', icon: <BarChart3 className="size-4" /> },
     ...(isAdmin ? [{ v: 'members' as AccTab, label: 'Team e iscritti', icon: <Users className="size-4" /> }] : []),
@@ -247,10 +247,15 @@ function Studio() {
   const areaNav = (cls: string) => user ? (
     <nav className={`flex flex-wrap justify-center gap-2 ${cls}`}>
       {areaItems.map(i => (
-        <button key={i.v} onClick={() => { setAccTab(i.v); setSheet('account') }}
-          className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
-          <span style={{ color: 'var(--accent)' }}>{i.icon}</span>{i.label}
-        </button>
+        i.v === 'events'
+          ? <button key={i.v} onClick={() => { setAccTab(i.v); setSheet('account') }}
+              className="flex h-12 basis-full items-center justify-center gap-2 rounded-2xl text-[15px] font-semibold text-white shadow-md" style={{ background: 'var(--accent)' }}>
+              {i.icon}{i.label}<span className="text-xs font-medium opacity-80">· agenda e inviti</span>
+            </button>
+          : <button key={i.v} onClick={() => { setAccTab(i.v); setSheet('account') }}
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+              <span style={{ color: 'var(--accent)' }}>{i.icon}</span>{i.label}
+            </button>
       ))}
     </nav>
   ) : null
@@ -433,7 +438,24 @@ function SharePanel({ state, setState, onDownload, say, online, onPublish }: {
   onDownload: () => void; say: (m: string) => void; online: boolean; onPublish?: () => void
 }) {
   const qrBlock = state.blocks.find(b => b.type === 'qr')
-  const [mode, setMode] = useState<'vcard' | 'url'>(online || onPublish ? 'url' : 'vcard')
+  const [mode, setModeRaw] = useState<ShareMode>(online || onPublish ? 'url' : 'vcard')
+  const setMode = (v: ShareMode) => { setModeRaw(v); if (qrBlock && v !== 'add') setState(s => ({ ...s, blocks: s.blocks.map(b => b.type === 'qr' ? { ...b, data: { mode: v } } : b) })) }
+  /* swipe orizzontale tra le tre schede: verso sinistra la successiva, verso destra la precedente */
+  const swipeFn = useRef<(dx: number) => void>(() => {})
+  const swipeRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    let x: number | null = null
+    const skip = (t: EventTarget | null) => !!(t as HTMLElement)?.closest?.('input,textarea')
+    const down = (e: MouseEvent) => { x = skip(e.target) ? null : e.clientX }
+    const up = (e: MouseEvent) => { if (x != null) swipeFn.current(e.clientX - x); x = null }
+    const tdown = (e: TouchEvent) => { x = skip(e.target) ? null : e.touches[0].clientX }
+    const tup = (e: TouchEvent) => { if (x != null) swipeFn.current(e.changedTouches[0].clientX - x); x = null }
+    el.addEventListener('mousedown', down, true); window.addEventListener('mouseup', up, true)
+    el.addEventListener('touchstart', tdown, { capture: true, passive: true }); window.addEventListener('touchend', tup, true)
+    return () => { el.removeEventListener('mousedown', down, true); window.removeEventListener('mouseup', up, true); el.removeEventListener('touchstart', tdown, true); window.removeEventListener('touchend', tup, true) }
+  }, [])
+  const swipe = (dx: number) => { const i = SHARE_MODES.indexOf(mode), j = dx < -60 ? i + 1 : dx > 60 ? i - 1 : i; if (j !== i && j >= 0 && j < SHARE_MODES.length) { haptic(); setMode(SHARE_MODES[j]) } }
+  swipeFn.current = swipe
   const p = state.profile, f = activeFields(state)
   const payload = mode === 'vcard' ? buildVCard(state, true) : cardUrl(state)
   const rows = ([
@@ -449,11 +471,13 @@ function SharePanel({ state, setState, onDownload, say, online, onPublish }: {
   }
   return (
     <div className="text-center">
-      <p className="-mt-1 text-left text-xs text-slate-500">Inquadra con la fotocamera per {mode === 'vcard' ? 'salvare il contatto' : 'aprire la pagina'}</p>
+      <p className="-mt-1 text-left text-xs text-slate-500">{mode === 'add' ? 'Inserisci i dati di chi ha ricevuto la tua card e salvali in rubrica' : `Inquadra con la fotocamera per ${mode === 'vcard' ? 'salvare il contatto' : 'aprire la pagina'} · scorri per cambiare`}</p>
       <div className="mt-4">
-        <Segmented id="share-qr" value={mode} onChange={v => { setMode(v); if (qrBlock) setState(s => ({ ...s, blocks: s.blocks.map(b => b.type === 'qr' ? { ...b, data: { mode: v } } : b) })) }}
-          options={[{ v: 'url', label: 'Apri la card' }, { v: 'vcard', label: 'Salva in rubrica' }]} />
+        <Segmented id="share-qr" value={mode} onChange={setMode}
+          options={[{ v: 'url', label: 'Apri la card' }, { v: 'vcard', label: 'Salva in rubrica' }, { v: 'add', label: <span className="inline-flex items-center gap-1"><UserPlus className="size-3.5" />Nuovo</span> }]} />
       </div>
+      <div ref={swipeRef} className="touch-pan-y">
+      {mode === 'add' ? <AddContact say={say} /> : (<>
       <motion.div key={mode} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
         className="mx-auto my-5 inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-inner">
         <QrSvg text={payload} className="size-[200px]" />
@@ -466,12 +490,52 @@ function SharePanel({ state, setState, onDownload, say, online, onPublish }: {
         <button onClick={copyContacts} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-sm font-semibold text-slate-800 active:bg-slate-200"><Copy className="size-4" />Copia recapiti</button>
         <button onClick={onDownload} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-white" style={{ background: 'var(--accent)' }}><Download className="size-4" />Scarica .vcf</button>
       </div>
+      </>)}
+      </div>
 
+      {mode !== 'add' && <>
       <h3 className="mb-2 mt-6 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Nel file .vcf · solo campi visibili</h3>
       <dl className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white text-left ring-1 ring-slate-200">
         {rows.map(([k, v]) => <div key={k} className="grid grid-cols-[5.5rem_1fr] gap-2 px-3.5 py-2.5 text-[13px]"><dt className="text-slate-500">{k}</dt><dd className="break-words text-slate-900">{v}</dd></div>)}
       </dl>
+      </>}
 
+    </div>
+  )
+}
+
+type ShareMode = 'url' | 'vcard' | 'add'
+const SHARE_MODES: ShareMode[] = ['url', 'vcard', 'add']
+const vEsc = (t: string) => t.replace(/\\/g, '\\\\').replace(/[;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n')
+
+/* Terza scheda di Condividi: contatto inserito a mano → .vcf che il telefono apre in Contatti. */
+function AddContact({ say }: { say: (m: string) => void }) {
+  const empty = { first: '', last: '', phone: '', email: '', company: '', notes: '' }
+  const [c, setC] = useState(empty)
+  const set = (k: keyof typeof empty) => (v: string) => setC(x => ({ ...x, [k]: v }))
+  const save = async () => {
+    if (!c.first.trim() && !c.last.trim()) return say('Scrivi almeno nome o cognome')
+    const name = [c.first.trim(), c.last.trim()].filter(Boolean).join(' ')
+    const vcf = ['BEGIN:VCARD', 'VERSION:3.0', `N:${vEsc(c.last.trim())};${vEsc(c.first.trim())};;;`, `FN:${vEsc(name)}`,
+      c.phone.trim() && `TEL;TYPE=CELL:${c.phone.trim()}`, c.email.trim() && `EMAIL;TYPE=INTERNET:${c.email.trim()}`,
+      c.company.trim() && `ORG:${vEsc(c.company.trim())}`, `NOTE:${vEsc(['Conosciuto con whitecard il ' + new Date().toLocaleDateString('it-IT'), c.notes.trim()].filter(Boolean).join('\n'))}`,
+      'END:VCARD'].filter(Boolean).join('\r\n')
+    const file = `${name.replace(/[^\w\u00C0-\u024F-]+/g, '-') || 'contatto'}.vcf`
+    haptic(18)
+    try {
+      const f = new File([vcf], file, { type: 'text/vcard' })
+      if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f], title: name }); setC(empty); return say(`${name}: scegli “Contatti” per salvarlo`) }
+    } catch (e) { if ((e as Error)?.name === 'AbortError') return }
+    tryDownload(vcf, 'text/vcard;charset=utf-8', file); setC(empty); say(`${name}: aprilo per aggiungerlo alla rubrica`)
+  }
+  return (
+    <div className="mt-4 space-y-3 text-left">
+      <div className="grid grid-cols-2 gap-2"><Field label="Nome" value={c.first} onChange={set('first')} /><Field label="Cognome" value={c.last} onChange={set('last')} /></div>
+      <Field label="Telefono" value={c.phone} onChange={set('phone')} type="tel" inputMode="tel" />
+      <Field label="Email" value={c.email} onChange={set('email')} type="email" inputMode="email" />
+      <Field label="Azienda (facoltativa)" value={c.company} onChange={set('company')} />
+      <Field label="Note (facoltative)" value={c.notes} onChange={set('notes')} placeholder="Es. conosciuto a Lucca Comics" multiline />
+      <button onClick={save} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white" style={{ background: 'var(--accent)' }}><UserPlus className="size-4" />Salva in rubrica</button>
     </div>
   )
 }

@@ -6,7 +6,7 @@ import type { CardState } from './model'
 
 export interface User { id: string; email: string; name: string; avatar: string; provider: string }
 export interface Remote { card: CardState; published: boolean }
-/** Impegno personale: visibile solo al suo proprietario. */
+/** Evento personale: visibile solo al suo proprietario. */
 export interface WEvent { id: string; title: string; starts_at: string; ends_at: string | null; all_day: boolean; location: string; notes: string; assigned_by_name?: string }
 export type NewEvent = Omit<WEvent, 'id' | 'assigned_by_name'>
 /** Amico: persona con whitecard con cui ci si è scambiati i contatti. */

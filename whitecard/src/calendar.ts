@@ -1,4 +1,4 @@
-/* Impegni → calendario: link "aggiungi" per Google Calendar (sull'account connesso) e file .ics per Apple/Outlook. */
+/* Eventi → calendario: link "aggiungi" per Google Calendar (sull'account connesso) e file .ics per Apple/Outlook. */
 import type { WEvent } from './backend'
 
 const HOUR = 3600e3, DAY = 24 * HOUR

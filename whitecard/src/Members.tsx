@@ -1,6 +1,6 @@
-/* Area personale: impegni (con invio al calendario) ed elenco iscritti per gli amministratori. */
+/* Area personale: eventi (con invio al calendario) ed elenco iscritti per gli amministratori. */
 import { AnimatePresence, motion } from 'framer-motion'
-import { BookUser, CalendarPlus, Copy, Download, Eye, Loader2, Mail, MapPin, Phone, Plus, Search, Trash2, UserCheck, Users } from 'lucide-react'
+import { BookUser, CalendarPlus, ChevronLeft, ChevronRight, Copy, Download, Eye, Loader2, Mail, MapPin, Phone, Plus, Search, Trash2, UserCheck, Users } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { backend, type Friend, type Member, type NewEvent, type Role, type Stats, type User, type WEvent } from './backend'
 
@@ -14,47 +14,54 @@ import { Field, Toggle, haptic } from './ui'
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10) }
 const H3 = ({ children }: { children: string }) => <h3 className="px-1 pt-2 text-xs font-semibold uppercase tracking-wider text-slate-400">{children}</h3>
 
-/* ---------------- Impegni ---------------- */
+/* ---------------- Eventi ---------------- */
 export function EventsPanel({ user, say }: { user: User; say: (m: string) => void }) {
   const [events, setEvents] = useState<WEvent[] | null>(null)
   const [error, setError] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [day, setDay] = useState<string | null>(null)
   useEffect(() => { backend.listEvents().then(setEvents).catch(() => { setError(true); setEvents([]) }) }, [])
 
   const now = Date.now() - 12 * 3600e3
   const upcoming = (events ?? []).filter(e => new Date(e.ends_at || e.starts_at).getTime() >= now)
   const past = (events ?? []).filter(e => new Date(e.ends_at || e.starts_at).getTime() < now)
+  const shown = day ? (events ?? []).filter(e => dayKey(e.starts_at) === day) : upcoming
   const google = user.provider === 'google' || /@(gmail|googlemail)\.com$/i.test(user.email)
 
   const remove = async (e: WEvent) => {
     haptic(10); setEvents(v => v?.filter(x => x.id !== e.id) ?? v)
-    try { await backend.deleteEvent(e.id); say('Impegno eliminato') } catch { setEvents(v => v ? [...v, e].sort((a, b) => a.starts_at.localeCompare(b.starts_at)) : v); say('Eliminazione non riuscita') }
+    try { await backend.deleteEvent(e.id); say('Evento eliminato') } catch { setEvents(v => v ? [...v, e].sort((a, b) => a.starts_at.localeCompare(b.starts_at)) : v); say('Eliminazione non riuscita') }
   }
 
   if (!events) return <div className="grid h-32 place-items-center"><Loader2 className="size-5 animate-spin text-slate-400" /></div>
   return (
     <div className="space-y-3">
-      {error && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">Impegni non disponibili: l’amministratore deve aggiornare il database (supabase/schema.sql).</p>}
+      {error && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">Eventi non disponibili: l’amministratore deve aggiornare il database (supabase/schema.sql).</p>}
 
       <AnimatePresence initial={false}>
         {adding
-          ? <EventForm key="form" onCancel={() => setAdding(false)} onSubmit={async e => { const ev = await backend.addEvent(e); setEvents(v => [...(v ?? []), ev].sort((a, b) => a.starts_at.localeCompare(b.starts_at))); setAdding(false); say('Impegno salvato') }} />
+          ? <EventForm key="form" invite defaultDate={day ?? undefined} onCancel={() => setAdding(false)} onSubmit={async (e, guests) => {
+              const ev = await backend.addEvent(e); setEvents(v => [...(v ?? []), ev].sort((a, b) => a.starts_at.localeCompare(b.starts_at))); setAdding(false)
+              if (guests.length) { location.href = inviteMailto(ev, guests); say(`Evento salvato: invia l’email a ${guests.length} invitat${guests.length > 1 ? 'i' : 'o'}`) } else say('Evento salvato')
+            }} />
           : <motion.button key="add" initial={{ opacity: 0 }} animate={{ opacity: 1 }} whileTap={{ scale: 0.98 }} onClick={() => setAdding(true)} disabled={error}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white disabled:opacity-40" style={{ background: 'var(--accent)' }}>
-              <Plus className="size-4" />Nuovo impegno
+              <Plus className="size-4" />Nuovo evento
             </motion.button>}
       </AnimatePresence>
 
-      {upcoming.length === 0 && !adding && <p className="px-1 py-4 text-center text-sm text-slate-500">Nessun impegno in programma.</p>}
-      {upcoming.map(e => <EventRow key={e.id} e={e} email={google ? user.email : undefined} onDelete={() => remove(e)} />)}
+      <MiniCalendar events={events} day={day} onDay={setDay} />
+      {day && <button onClick={() => setDay(null)} className="w-full text-center text-xs font-medium text-slate-500 underline-offset-2 hover:underline">Mostra tutti gli eventi</button>}
+      {shown.length === 0 && !adding && <p className="px-1 py-4 text-center text-sm text-slate-500">{day ? 'Nessun evento in questo giorno.' : 'Nessun evento in programma.'}</p>}
+      {shown.map(e => <EventRow key={e.id} e={e} past={new Date(e.ends_at || e.starts_at).getTime() < now} email={google ? user.email : undefined} onDelete={() => remove(e)} />)}
 
       {upcoming.length > 1 && (
-        <button onClick={() => downloadFile(buildIcs(upcoming), 'text/calendar;charset=utf-8', 'impegni-whitecard.ics')}
+        <button onClick={() => downloadFile(buildIcs(upcoming), 'text/calendar;charset=utf-8', 'eventi-whitecard.ics')}
           className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-slate-600 active:bg-slate-100">
           <Download className="size-4" />Scarica tutti per Calendario Apple / Outlook (.ics)
         </button>
       )}
-      {past.length > 0 && (<><H3>Passati</H3>{past.slice(-5).reverse().map(e => <EventRow key={e.id} e={e} past onDelete={() => remove(e)} />)}</>)}
+      {past.length > 0 && !day && (<><H3>Passati</H3>{past.slice(-5).reverse().map(e => <EventRow key={e.id} e={e} past onDelete={() => remove(e)} />)}</>)}
       <p className="px-1 text-xs text-slate-500">
         {google ? `“Google Calendar” apre l’evento già compilato nel calendario di ${user.email}: conferma con Salva.` : 'Usa “.ics” per aggiungerlo al calendario del telefono (Apple, Outlook, Google).'}
       </p>
@@ -80,7 +87,7 @@ function EventRow({ e, email, past, onDelete }: { e: WEvent; email?: string; pas
           <a href={googleCalendarUrl(e, email)} target="_blank" rel="noopener" className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200">
             <CalendarPlus className="size-4" />Google Calendar
           </a>
-          <button onClick={() => downloadFile(buildIcs([e]), 'text/calendar;charset=utf-8', `${e.title.replace(/[^\w-]+/g, '-').slice(0, 40) || 'impegno'}.ics`)}
+          <button onClick={() => downloadFile(buildIcs([e]), 'text/calendar;charset=utf-8', `${e.title.replace(/[^\w-]+/g, '-').slice(0, 40) || 'evento'}.ics`)}
             className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200">
             <Download className="size-4" />Apple / Outlook
           </button>
@@ -90,9 +97,55 @@ function EventRow({ e, email, past, onDelete }: { e: WEvent; email?: string; pas
   )
 }
 
-function EventForm({ onSubmit, onCancel, submitLabel = 'Salva' }: { onSubmit: (e: NewEvent) => Promise<void>; onCancel: () => void; submitLabel?: string }) {
+/* ---- Agenda: mini calendario del mese, con un punto nei giorni che hanno eventi ---- */
+const dayKey = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+function MiniCalendar({ events, day, onDay }: { events: WEvent[]; day: string | null; onDay: (d: string | null) => void }) {
+  const [m, setM] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
+  const busy = useMemo(() => { const c: Record<string, number> = {}; events.forEach(e => { const k = dayKey(e.starts_at); c[k] = (c[k] ?? 0) + 1 }); return c }, [events])
+  const lead = (m.getDay() + 6) % 7, days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(), todayK = dayKey(new Date().toISOString())
+  const shift = (n: number) => setM(new Date(m.getFullYear(), m.getMonth() + n, 1))
+  return (
+    <div className="rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+      <div className="mb-2 flex items-center justify-between">
+        <button onClick={() => shift(-1)} aria-label="Mese precedente" className="grid size-9 place-items-center rounded-lg text-slate-500 active:bg-slate-100"><ChevronLeft className="size-4" /></button>
+        <span className="text-sm font-semibold capitalize text-slate-800">{m.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</span>
+        <button onClick={() => shift(1)} aria-label="Mese successivo" className="grid size-9 place-items-center rounded-lg text-slate-500 active:bg-slate-100"><ChevronRight className="size-4" /></button>
+      </div>
+      <div className="grid grid-cols-7 gap-y-1 text-center text-[11px]">
+        {['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((d, i) => <span key={i} className="pb-1 font-medium text-slate-400">{d}</span>)}
+        {Array.from({ length: lead }, (_, i) => <span key={'x' + i} />)}
+        {Array.from({ length: days }, (_, i) => {
+          const k = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`, n = busy[k], sel = day === k
+          return (
+            <button key={k} onClick={() => onDay(sel ? null : k)} aria-label={`${i + 1}${n ? `, ${n} eventi` : ''}`}
+              className={`relative mx-auto grid size-9 place-items-center rounded-full text-[13px] ${sel ? 'font-semibold text-white' : k === todayK ? 'font-semibold text-slate-900 ring-1 ring-slate-300' : 'text-slate-700'}`}
+              style={sel ? { background: 'var(--accent)' } : undefined}>
+              {i + 1}
+              {n && !sel ? <span className="absolute bottom-1 size-1.5 rounded-full" style={{ background: 'var(--accent)' }} /> : null}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/* Invito via email: si apre l'app di posta con gli amici in Ccn e il link per aggiungere l'evento a Google Calendar. */
+function inviteMailto(e: WEvent, guests: string[]) {
+  const body = [`Ciao! Ti invito a: ${e.title}`, `Quando: ${whenLabel(e)}`, e.location && `Dove: ${e.location}`, e.notes && `\n${e.notes}`, `\nAggiungilo al calendario: ${googleCalendarUrl(e)}`].filter(Boolean).join('\n')
+  return `mailto:?bcc=${guests.map(encodeURIComponent).join(',')}&subject=${encodeURIComponent('Invito: ' + e.title)}&body=${encodeURIComponent(body)}`
+}
+
+function EventForm({ onSubmit, onCancel, submitLabel = 'Salva', invite, defaultDate }: { onSubmit: (e: NewEvent, guests: string[]) => Promise<void>; onCancel: () => void; submitLabel?: string; invite?: boolean; defaultDate?: string }) {
   const [title, setTitle] = useState('')
-  const [date, setDate] = useState(today())
+  const [date, setDate] = useState(defaultDate ?? today())
+  const [friends, setFriends] = useState<{ name: string; email: string }[]>([])
+  const [guests, setGuests] = useState<string[]>([])
+  const [extra, setExtra] = useState('')
+  useEffect(() => {
+    if (invite) backend.listFriends().then(r => setFriends(r.flatMap(f => f.card?.profile.email ? [{ name: fullName(f.card.profile), email: f.card.profile.email }] : []))).catch(() => {})
+  }, [invite])
+  const toggleGuest = (m: string) => setGuests(g => g.includes(m) ? g.filter(x => x !== m) : [...g, m])
   const [allDay, setAllDay] = useState(false)
   const [from, setFrom] = useState('10:00')
   const [to, setTo] = useState('11:00')
@@ -108,7 +161,9 @@ function EventForm({ onSubmit, onCancel, submitLabel = 'Salva' }: { onSubmit: (e
     const end = allDay ? null : to ? new Date(`${date}T${to}`) : null
     if (end && end <= start) return setErr('L’ora di fine deve essere dopo l’inizio.')
     setBusy(true)
-    try { await onSubmit({ title: title.trim(), starts_at: start.toISOString(), ends_at: end?.toISOString() ?? null, all_day: allDay, location: location.trim(), notes: notes.trim() }) }
+    const all = [...new Set([...guests, ...extra.split(/[\s,;]+/).filter(m => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m))])]
+    const note = [notes.trim(), all.length ? `Invitati: ${all.join(', ')}` : ''].filter(Boolean).join('\n')
+    try { await onSubmit({ title: title.trim(), starts_at: start.toISOString(), ends_at: end?.toISOString() ?? null, all_day: allDay, location: location.trim(), notes: note }, all) }
     catch { setErr('Salvataggio non riuscito. Riprova.') } finally { setBusy(false) }
   }
   const timeCls = 'h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-[16px] outline-none focus:border-slate-900 focus:ring-4 focus:ring-slate-900/10'
@@ -126,6 +181,18 @@ function EventForm({ onSubmit, onCancel, submitLabel = 'Salva' }: { onSubmit: (e
       )}
       <Field label="Luogo (facoltativo)" value={location} onChange={setLocation} placeholder="Es. Etna Comics, Catania" />
       <Field label="Note (facoltative)" value={notes} onChange={setNotes} multiline />
+      {invite && (
+        <div>
+          <span className="mb-1.5 block text-[13px] font-medium text-slate-600">Invita amici via email</span>
+          {friends.length > 0
+            ? <div className="flex flex-wrap gap-1.5">{friends.map(f => (
+                <button type="button" key={f.email} onClick={() => toggleGuest(f.email)} aria-pressed={guests.includes(f.email)}
+                  className={`h-9 rounded-full px-3 text-[13px] font-medium ${guests.includes(f.email) ? 'text-white' : 'bg-slate-100 text-slate-700'}`}
+                  style={guests.includes(f.email) ? { background: 'var(--accent)' } : undefined}>{f.name}</button>))}</div>
+            : <p className="text-xs text-slate-500">Nessun amico con email in card: puoi scriverle qui sotto.</p>}
+          <div className="mt-2"><Field label="Altre email (separate da virgola)" value={extra} onChange={setExtra} type="email" inputMode="email" placeholder="nome@esempio.it" /></div>
+        </div>
+      )}
       {err && <p className="text-sm text-rose-700">{err}</p>}
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={onCancel} className="h-12 rounded-xl bg-slate-100 font-semibold text-slate-700">Annulla</button>
@@ -221,8 +288,8 @@ export function MembersPanel({ user, say, copy }: { user: User; say: (m: string)
               </button>
             )}
             {assignTo === r.user_id
-              ? <div className="mt-3"><EventForm submitLabel="Assegna" onCancel={() => setAssignTo(null)} onSubmit={async e => { await backend.assignEvent(r.user_id, e, user.name || user.email); setAssignTo(null); say(`Impegno assegnato a ${name}`) }} /></div>
-              : <button onClick={() => setAssignTo(r.user_id)} className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><CalendarPlus className="size-4" />Assegna impegno</button>}
+              ? <div className="mt-3"><EventForm submitLabel="Assegna" onCancel={() => setAssignTo(null)} onSubmit={async e => { await backend.assignEvent(r.user_id, e, user.name || user.email); setAssignTo(null); say(`Evento assegnato a ${name}`) }} /></div>
+              : <button onClick={() => setAssignTo(r.user_id)} className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 active:bg-slate-200"><CalendarPlus className="size-4" />Assegna evento</button>}
           </div>
         )
       })}

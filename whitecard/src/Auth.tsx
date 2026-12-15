@@ -118,8 +118,8 @@ export function AccountPanel({ initialTab = 'card', user, state, published, setP
   const Row = ({ children }: { children: ReactNode }) => <div className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">{children}</div>
   type T = typeof tab
   const tabs: { v: T; label: string; icon: ReactNode }[] = [
+    { v: 'events', label: 'Eventi', icon: <CalendarDays className="size-4" /> },
     { v: 'card', label: 'Account', icon: <IdCard className="size-4" /> },
-    { v: 'events', label: 'Impegni', icon: <CalendarDays className="size-4" /> },
     { v: 'friends', label: 'Amici', icon: <HeartHandshake className="size-4" /> },
     { v: 'stats', label: 'Statistiche', icon: <BarChart3 className="size-4" /> },
   ]
